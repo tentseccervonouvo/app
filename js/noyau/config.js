@@ -6,10 +6,17 @@
  */
 
 // Égale au nom du cache de sw.js : les deux se changent ensemble à chaque publication.
-export const VERSION = 'coquille-2';
+export const VERSION = 'coquille-3';
 
 export const API = 'https://api.github.com';
 export const VERSION_API_GITHUB = '2022-11-28';
+
+// Claude (contrat du lot 3, §6.3) : l'app d'abord, la page web en secours, et la page des
+// routines pour « Run now ». Ces adresses ne s'ouvrent que par un lien touché (liens.js) :
+// l'app n'y envoie aucune requête, et sa CSP ne les connaît pas.
+export const CLAUDE_APP = 'claude://code/new';
+export const CLAUDE_WEB = 'https://claude.ai/code/new';
+export const CLAUDE_ROUTINES = 'https://claude.ai/code/routines';
 
 export const BASE_IDB = 'coquille';
 export const VERSION_IDB = 1;
@@ -30,7 +37,12 @@ export const DOSSIER_GESTES = 'gestes';
 
 export const DELAI_ANNULATION_MS = 5000;
 export const ATTENTES_RENVOI_MS = Object.freeze([2000, 4000, 8000]);
-export const LIMITES = Object.freeze({ titre: 300, corps: 200000, motif: 2000, attend: 200 });
+export const LIMITES = Object.freeze({
+  titre: 300, corps: 200000, motif: 2000, attend: 200,
+  // Contrat du lot 3, §2 : relance d'une sortie, texte d'une action demandée, consigne
+  // d'une carte confiée.
+  consigne: 2000, texte_action: 2000, consigne_carte: 500,
+});
 export const FENETRE_LOCALE_JOURS = 14;
 export const NOTES_GARDEES = 50;
 export const VERROU_INACTIVITE_MS = 900000;

@@ -2,6 +2,7 @@
  * Écran Capture (L1-24, E7, E12 ; contrat §9.4).
  *
  * Titre, détail, et un type choisi avant l'envoi : jamais présélectionné ni deviné.
+ * Journal, quand le Mac l'accepte, dépose une demande d'action (contrat du lot 3, §6.3).
  * Général laisse l'IA trier. Aucun micro ni pièce jointe. Le formulaire en cours est
  * gardé dans le magasin `brouillons` à chaque saisie et repris à l'ouverture, pour
  * survivre au rechargement que provoque un partage (E7). Il passe par l'interface
@@ -33,6 +34,29 @@ export function parametresCapture({ type, titre, corps }) {
   const p = { type: type, titre: String(titre || '').trim() };
   if (String(corps || '').trim()) p.corps = String(corps);
   return p;
+}
+
+/* Le mode Journal : un texte, pas un type de capture. Il part par `demander_action`. */
+export const JOURNAL = 'journal';
+export const AIDE_JOURNAL = 'Journal : le titre est facultatif. Le Mac transmet ton texte, qui devient l\'entrée de journal du jour à son prochain traitement.';
+
+/* Le titre, s'il y en a un, puis le détail : le geste n'a qu'un champ. */
+export function texteJournal({ titre, corps }) {
+  return [String(titre || '').trim(), String(corps || '').trim()].filter(Boolean).join('\n\n');
+}
+
+export function parametresJournal(s) {
+  return { action: JOURNAL, texte: texteJournal(s) };
+}
+
+/* Ce qui empêche d'envoyer un journal, ou null. */
+export function obstacleJournal(s, verrouille) {
+  if (verrouille) return 'Déverrouille l\'app pour capturer.';
+  const texte = texteJournal(s);
+  if (!texte) return 'Écris ton entrée de journal.';
+  const nb = [...texte].length;
+  if (nb > config.LIMITES.texte_action) return 'Journal trop long : ' + nb + ' caractères, ' + config.LIMITES.texte_action + ' au plus.';
+  return null;
 }
 
 /* Les textes d'aide de l'écran (L1-24, E12, T19). */
@@ -97,33 +121,42 @@ function garder() {
   return ecritures;
 }
 
+function obstacle() {
+  const s = lireSaisie();
+  return s.type === JOURNAL ? obstacleJournal(s, contexte.verrouille()) : obstacleCapture(s, champs.types, contexte.verrouille());
+}
+
 function majEnvoi() {
   if (!champs) return;
-  const types = champs.types;
-  const obstacle = obstacleCapture(lireSaisie(), types, contexte.verrouille());
-  champs.envoi.disabled = !!obstacle;
-  champs.raison.textContent = obstacle || '';
-  champs.raison.hidden = !obstacle;
+  const raison = obstacle();
+  champs.envoi.disabled = !!raison;
+  champs.raison.textContent = raison || '';
+  champs.raison.hidden = !raison;
+  champs.titre.placeholder = champs.type === JOURNAL ? 'Titre (facultatif)' : 'Quoi ?';
+  champs.corps.placeholder = champs.type === JOURNAL ? 'Ton entrée de journal' : 'Détail (facultatif)';
   for (const b of champs.boutonsType) b.classList.toggle('on', b.dataset.type === champs.type);
   for (const b of champs.boutonsType) b.setAttribute('aria-pressed', b.dataset.type === champs.type ? 'true' : 'false');
 }
 
 async function capturer() {
   const s = lireSaisie();
-  if (obstacleCapture(s, champs.types, contexte.verrouille())) return;
+  if (obstacle()) return;
+  const journal = s.type === JOURNAL;
   let g;
   try {
-    g = geste.construire('capturer', parametresCapture(s), null);
+    g = journal ? geste.construire('demander_action', parametresJournal(s), null) : geste.construire('capturer', parametresCapture(s), null);
   } catch (err) {
     contexte.annoncer('Capture refusée ici : ' + commun.messageErreur(err));
     return;
   }
-  const libelle = commun.libelleDe(champs.types, s.type);
+  const annonce = journal
+    ? 'Journal en file · transmis au prochain cycle du Mac'
+    : commun.libelleDe(champs.types, s.type) + ' « ' + g.parametres.titre + ' » en file · appliquée au prochain cycle du Mac';
   const ctx = contexte;
   let enFile = false;
   try {
     // Si l'annulation retire le geste, le texte revient dans le brouillon : rien n'est perdu.
-    enFile = await commun.envoyerGeste(ctx, g, libelle + ' « ' + g.parametres.titre + ' » en file · appliquée au prochain cycle du Mac',
+    enFile = await commun.envoyerGeste(ctx, g, annonce,
       async () => {
         await garderBrouillon(ctx.coffre, s);
         ctx.naviguer('capture');
@@ -150,6 +183,8 @@ export async function monter(conteneur, ctx) {
   }
   const courant = ctx.etat.courant() || {};
   const types = (courant.etat && courant.etat.listes && courant.etat.listes.types_capture) || [];
+  const journal = commun.actionDemandable(courant.etat, JOURNAL);
+  const params = typeof ctx.params === 'function' ? ctx.params() : null;
 
   const brouillon = await lireBrouillon(ctx.coffre);
   if (hote !== conteneur) return;
@@ -164,7 +199,10 @@ export async function monter(conteneur, ctx) {
   corps.setAttribute('aria-label', 'Détail');
   corps.value = brouillon ? brouillon.corps || '' : '';
 
-  const typeGarde = brouillon && types.some((p) => p[0] === brouillon.type) ? brouillon.type : '';
+  // Les boutons proposés : les types, puis Journal si le Mac accepte la demande.
+  const choix = types.map(([slug, libelle]) => [slug, libelle]).concat(journal ? [[JOURNAL, 'Journal']] : []);
+  let typeGarde = brouillon && choix.some((p) => p[0] === brouillon.type) ? brouillon.type : '';
+  if (journal && params && params.mode === JOURNAL) typeGarde = JOURNAL;
   champs = { titre, corps, type: typeGarde, types, boutonsType: [], envoi: null, raison: null };
 
   conteneur.appendChild(titre);
@@ -173,7 +211,7 @@ export async function monter(conteneur, ctx) {
   const grille = n('div', 'types');
   grille.setAttribute('role', 'group');
   grille.setAttribute('aria-label', 'Type');
-  for (const [slug, libelle] of types) {
+  for (const [slug, libelle] of choix) {
     const b = commun.bouton(libelle, '', () => {
       champs.type = slug;
       majEnvoi();
@@ -195,11 +233,12 @@ export async function monter(conteneur, ctx) {
   conteneur.appendChild(envoi);
   conteneur.appendChild(raison);
 
+  if (journal) conteneur.appendChild(n('p', 'aide', AIDE_JOURNAL));
   for (const a of AIDES) conteneur.appendChild(n('p', 'aide', a));
   if (brouillon && (brouillon.titre || brouillon.corps)) conteneur.appendChild(n('p', 'aide', 'Capture en cours reprise.'));
 
   titre.addEventListener('input', () => { majEnvoi(); garder(); });
-  corps.addEventListener('input', () => { garder(); });
+  corps.addEventListener('input', () => { majEnvoi(); garder(); });
   majEnvoi();
   if (!titre.value) titre.focus();
 }

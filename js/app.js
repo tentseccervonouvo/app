@@ -14,18 +14,20 @@ import * as file from './noyau/file.js';
 import * as etat from './noyau/etat.js';
 import * as commun from './ecrans/commun.js';
 import * as aujourdhui from './ecrans/aujourdhui.js';
-import * as entree from './ecrans/entree.js';
+import * as inbox from './ecrans/inbox.js';
 import * as taches from './ecrans/taches.js';
+import * as agir from './ecrans/agir.js';
 import * as capture from './ecrans/capture.js';
 import * as texteRecu from './ecrans/texte-recu.js';
 import * as feuilleEtat from './ecrans/etat.js';
 import * as reglages from './ecrans/reglages.js';
 
-// Les écrans, par fragment d'adresse (§9.4). Agir n'existe pas au lot 1 (L1-19).
+// Les écrans, par fragment d'adresse (§9.4 ; Agir : contrat du lot 3, §6.3).
 const ECRANS = {
   aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui' },
-  inbox: { module: entree, titre: 'Inbox' },
+  inbox: { module: inbox, titre: 'Inbox' },
   taches: { module: taches, titre: 'Tâches' },
+  agir: { module: agir, titre: 'Agir' },
   capture: { module: capture, titre: 'Capturer' },
   'texte-recu': { module: texteRecu, titre: 'Texte reçu' },
   reglages: { module: reglages, titre: 'Réglages' },
@@ -276,7 +278,8 @@ function majBandeau() {
   document.body.classList.toggle('verrouille', vie.coffre === 'verrouille');
   document.body.classList.toggle('arret', !!vie.arret);
 
-  const attente = c.etat && c.etat.attente ? Number(c.etat.attente.entree) || 0 : 0;
+  // Entrée et Sortie ensemble ; Sortie compte 0 tant que le Mac ne l'écrit pas.
+  const attente = (c.etat && c.etat.attente ? Number(c.etat.attente.entree) || 0 : 0) + commun.attenteSortie(c.etat);
   const badge = $('badge-inbox');
   dom.texte(badge, attente ? String(attente) : '');
   badge.hidden = !attente;

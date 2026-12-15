@@ -1,0 +1,637 @@
+/*
+ * Inbox, onglet Sortie (L3-06, L3-07, L3-08 ; contrat du lot 3, §2, §5 et §6.1).
+ *
+ * Une seule carte pour tout ce que l'IA rend : proposition, résultat à lire, proposition
+ * d'un effet hors du vault. Chaque geste vise le chemin et l'empreinte que l'état porte, et
+ * s'annule pendant 5 secondes. Ce qui sort du vault n'a aucun bouton ici : « À valider sur
+ * le Mac ». Une nature ou un genre que ce téléphone ne connaît pas se traite pareil.
+ * Un texte tronqué par le Mac ne se modifie pas : la validation enverrait un texte coupé.
+ */
+
+import { LIMITES } from '../noyau/config.js';
+import * as geste from '../noyau/geste.js';
+import * as markdown from '../noyau/markdown.js';
+import * as commun from './commun.js';
+
+const { n } = commun;
+
+const LIBELLES_NATURE = Object.freeze({ text: 'Texte', note: 'Note', card: 'Action', classement: 'Classement', envoi: 'Envoi' });
+// Les natures dont l'effet reste dans le vault (contrat du lot 3, §1.2).
+const NATURES_TELEPHONE = Object.freeze(['text', 'note', 'card', 'classement']);
+// Le plafond que le Mac pose sur le corps d'un résultat (§5) : à cette longueur, il a pu couper.
+const PLAFOND_RESULTAT = 20000;
+const CHAMPS_ACTION = Object.freeze(['categorie', 'echeance', 'taille', 'attend']);
+// Le dossier de chaque famille : FAMILIES, scripts/assign_task.py.
+const DOSSIER_FAMILLE = Object.freeze({ project: '30-projects', area: '40-areas', resource: '50-resources' });
+export const CHANGEMENTS = 'Tes changements seront appliqués à la validation.';
+
+/* ------------------------------ Fonctions pures ------------------------------ */
+
+/* Vrai si la sortie ne se valide que sur le Mac, ou si ce téléphone ne la connaît pas. */
+export function aValiderSurMac(x) {
+  if (x.sur_mac === true) return true;
+  if (x.genre === 'resultat') return false;
+  return x.genre !== 'proposition' || !NATURES_TELEPHONE.includes(x.nature);
+}
+
+export function cibleDe(x) {
+  return { nature: x.genre === 'resultat' ? 'resultat' : 'sortie', cle: x.cle, empreinte: x.empreinte };
+}
+
+/* Les verbes que ce téléphone peut proposer sur une sortie ; [] quand elle n'en admet aucun. */
+export function verbesPour(x) {
+  if (aValiderSurMac(x) || x.a_refaire === true || !x.empreinte) return [];
+  return x.genre === 'resultat' ? ['ranger_resultat'] : ['ecarter_sortie', 'relancer_sortie', 'valider_sortie'];
+}
+
+/*
+ * Le geste déjà fait sur cette version de la sortie, ou null : en route, ou appliqué alors
+ * que l'état lu est plus ancien. Un geste refusé ne compte pas : les boutons reviennent.
+ */
+export function gesteFait(entrees, x) {
+  for (const e of commun.gestesPour(entrees, cibleDe(x).nature, x.cle)) {
+    if (e.etat === 'en_file' || e.etat === 'envoye') return e;
+    if ((e.etat === 'applique' || e.etat === 'partiel') && e.geste.cible.empreinte === x.empreinte) return e;
+  }
+  return null;
+}
+
+export function tronque(x) {
+  return x.corps_tronque === true || (x.genre === 'resultat' && [...String(x.corps || '')].length >= PLAFOND_RESULTAT);
+}
+
+/* Les champs d'une sortie, une absence valant '' et « aucun » aussi (contrat du lot 3, §1.1). */
+export function champsDe(x) {
+  const c = x.champs && typeof x.champs === 'object' ? x.champs : {};
+  const s = (nom) => String(c[nom] || '');
+  const rattachement = s('rattachement') === 'aucun' ? '' : s('rattachement');
+  return {
+    rattachement, sous_dossier: s('sous_dossier'), categorie: s('categorie'),
+    echeance: s('echeance'), taille: s('taille'), attend: s('attend'),
+    // '' hors d'une note, et tant que le Mac n'écrit pas cette clé : aucun choix n'est montré.
+    type: x.nature === 'note' && geste.TYPES_NOTE.includes(c.type) ? c.type : '',
+  };
+}
+
+/* Les champs retenus par le Mac : `_fusionner`, scripts/sortie.py. */
+function champsRetenus(c, p) {
+  const r = Object.assign({}, c);
+  for (const k of ['type', 'rattachement', 'sous_dossier'].concat(CHAMPS_ACTION)) if (p[k] !== undefined) r[k] = p[k];
+  if (p.aucun) r.rattachement = '';
+  if (r.rattachement !== c.rattachement && p.sous_dossier === undefined) r.sous_dossier = '';
+  if (c.categorie === commun.CATEGORIE_ATTENTE && r.categorie !== commun.CATEGORIE_ATTENTE && p.attend === undefined) r.attend = '';
+  return r;
+}
+
+/* La phrase du Mac pour ces champs, mot pour mot : `effet`, scripts/sortie.py. null hors d'elle. */
+function phraseDuMac(x, c, listes) {
+  const [famille, ...reste] = c.rattachement.split(':');
+  if (c.rattachement && !DOSSIER_FAMILLE[famille]) return null;
+  const dossier = c.rattachement
+    ? DOSSIER_FAMILLE[famille] + '/' + reste.join(':') + (c.sous_dossier ? '/' + c.sous_dossier : '')
+    : '20-notes';
+  if (x.nature === 'note') return 'Une ' + (c.type === 'decision' ? 'décision' : 'note') + ' est créée et rangée dans ' + dossier + '.';
+  const suite = (c.echeance ? ', échéance ' + c.echeance : '') + (c.taille ? ', taille ' + c.taille : '')
+    + (c.attend ? ', en attente de ' + c.attend : '');
+  const colonne = c.categorie ? commun.libelleDe(listes && listes.categories, c.categorie) : '';
+  if (x.nature === 'card') return 'Une action est créée en « ' + (colonne || 'Inbox') + ' » et rangée dans ' + dossier + suite + '.';
+  if (x.nature === 'classement') {
+    return '« ' + String((x.source && x.source.titre) || '') + ' » '
+      + (c.rattachement ? 'est rattaché à ' + dossier : 'reste sans nouveau rattachement')
+      + (colonne ? ' et passe en « ' + colonne + ' »' : '') + suite + '.';
+  }
+  return null;
+}
+
+/*
+ * La ligne « Si tu valides » pour une validation qui porterait `p`. Elle dit ce que le Mac
+ * fera, ou ne l'annonce pas. Sans changement qu'elle mentionne, c'est la phrase du Mac telle
+ * quelle. Sinon elle n'est recomposée que si cette app sait d'abord redire la phrase reçue
+ * à l'identique ; à défaut, CHANGEMENTS.
+ */
+export function ligneEffet(x, p, listes) {
+  const effet = String(x.effet || '');
+  if (!effet) return '';
+  if (!['type', 'rattachement', 'aucun', 'sous_dossier'].concat(CHAMPS_ACTION).some((k) => p[k] !== undefined)) return 'Si tu valides : ' + effet;
+  const c = champsDe(x);
+  const phrase = phraseDuMac(x, c, listes) === effet ? phraseDuMac(x, champsRetenus(c, p), listes) : null;
+  return phrase ? 'Si tu valides : ' + phrase : CHANGEMENTS;
+}
+
+/* Ce que le formulaire d'une sortie montre, d'après sa nature. */
+export function champsModifiables(x) {
+  const c = champsDe(x);
+  const note = x.nature === 'note' || x.nature === 'card';
+  return {
+    type: c.type !== '',
+    titre: note,
+    corps: (note || x.nature === 'text') && !tronque(x),
+    dossier: note || x.nature === 'classement',
+    sous_dossier: x.nature === 'card' || x.nature === 'classement',
+    // Une note classée n'a ni colonne ni taille : le Mac les propose seulement pour une action.
+    action: x.nature === 'card' || (x.nature === 'classement' && CHAMPS_ACTION.some((k) => c[k])),
+  };
+}
+
+/*
+ * Paramètres d'une validation : seulement ce qui change, et seulement ce que la nature
+ * admet. Un champ d'action vidé ne part pas (« inchangé »), un dossier retiré part par
+ * `aucun`. Un `text` ne porte rien : sa version corrigée ne sert qu'à la copie.
+ */
+export function parametresValidation(x, s) {
+  const p = {};
+  if (!s || x.nature === 'text') return p;
+  const m = champsModifiables(x);
+  const c = champsDe(x);
+  if (m.titre) {
+    const titre = String(s.titre || '').trim();
+    if (titre && titre !== x.titre) p.titre = titre;
+  }
+  if (m.corps && s.corps !== undefined && s.corps !== String(x.corps || '')) p.corps = String(s.corps);
+  if (m.type && s.type && s.type !== c.type) p.type = s.type;
+  if (m.dossier && s.rattachement !== undefined && s.rattachement !== c.rattachement) {
+    if (s.rattachement) p.rattachement = s.rattachement;
+    else p.aucun = true;
+  }
+  if (m.sous_dossier && !p.aucun && s.sous_dossier && (p.rattachement || s.sous_dossier !== c.sous_dossier)) p.sous_dossier = s.sous_dossier;
+  if (m.action) {
+    for (const k of CHAMPS_ACTION) {
+      const v = String(s[k] || '').trim();
+      if (v && v !== c[k]) p[k] = v;
+    }
+  }
+  return p;
+}
+
+/* Le geste sur une sortie, ou une erreur : `type` n'est admis que sur une note qui en porte un. */
+export function construireGeste(x, verbe, parametres) {
+  if (parametres && parametres.type !== undefined && !champsModifiables(x).type) {
+    throw new geste.GesteInvalide('parametres', 'paramètre refusé : type', 'type');
+  }
+  return geste.construire(verbe, parametres, cibleDe(x));
+}
+
+/* Ce qui manque pour valider, ou null. `s` absent : la sortie telle que proposée. */
+export function obstacleValidation(x, s) {
+  const m = champsModifiables(x);
+  const c = champsDe(x);
+  const v = Object.assign({ titre: x.titre }, c, s || {});
+  if (m.titre && !String(v.titre || '').trim()) return 'Le titre ne peut pas être vide.';
+  if (m.action && (v.categorie || c.categorie) === commun.CATEGORIE_ATTENTE && !String(v.attend || c.attend).trim()) {
+    return commun.COLONNE_ATTENTE + ' demande « En attente de ».';
+  }
+  if (s && m.action && c.echeance && !v.echeance) return 'Retirer l\'échéance proposée se fait sur le Mac.';
+  return null;
+}
+
+/* Les sorties réparties par section, dans l'ordre de l'état. */
+export function grouper(liste) {
+  const g = { propositions: [], resultats: [], surMac: [], aRefaire: [] };
+  for (const x of liste) {
+    if (x.a_refaire === true) g.aRefaire.push(x);
+    else if (aValiderSurMac(x)) g.surMac.push(x);
+    else if (x.genre === 'resultat') g.resultats.push(x);
+    else g.propositions.push(x);
+  }
+  return g;
+}
+
+/* ---------------------------------- Écran ---------------------------------- */
+
+let hote = null;
+let contexte = null;
+let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier' ou 'relancer'
+let entreesCourantes = [];
+const deplies = new Set();         // résultats dépliés
+const textesEntiers = new Map();   // cle -> {empreinte, corps} : les textes lus en entier
+const typesChoisis = new Map();    // cle -> {empreinte, type} : Note ou Décision, choisi ici
+
+/* Le type retenu pour une note : le choix fait ici sur cette version, sinon le type proposé. */
+function typeRetenu(x) {
+  const t = typesChoisis.get(x.cle);
+  return t && t.empreinte === x.empreinte ? t.type : champsDe(x).type;
+}
+
+function retenirType(x, type) {
+  if (type) typesChoisis.set(x.cle, { empreinte: x.empreinte, type });
+}
+
+async function mettreEnFile(x, verbe, parametres, texte) {
+  const ctx = contexte;
+  // Dernière garde : aucun bouton n'y mène, et le Mac refuserait de toute façon.
+  if (!verbesPour(x).includes(verbe)) {
+    ctx.annoncer(aValiderSurMac(x) ? commun.A_VALIDER_SUR_MAC + '.' : 'Aucun geste possible sur cette carte.');
+    return false;
+  }
+  let g;
+  try {
+    g = construireGeste(x, verbe, parametres);
+  } catch (err) {
+    ctx.annoncer('Geste refusé ici : ' + commun.messageErreur(err));
+    return false;
+  }
+  try {
+    // Annulé depuis un autre écran, le choix du type revient avec la carte.
+    return await commun.envoyerGeste(ctx, g, texte, () => retenirType(x, g.parametres.type));
+  } catch (err) {
+    ctx.annoncer('Geste non écrit : ' + commun.messageErreur(err));
+    return false;
+  }
+}
+
+function ouvrir(x, mode) {
+  ouvert = { cle: x.cle, mode };
+  return rendre();
+}
+
+function fermer() {
+  ouvert = null;
+  return rendre();
+}
+
+/* Le texte entier lu dans le vault pour cette version ; null sinon. */
+function texteEntier(x) {
+  const t = textesEntiers.get(x.cle);
+  return t && t.empreinte === x.empreinte ? t.corps : null;
+}
+
+/* Le texte à copier : jamais un texte coupé. null tant que l'entier n'est pas lu. */
+function texteACopier(x) {
+  return tronque(x) ? texteEntier(x) : String(x.corps || '');
+}
+
+function boutonLireEntier(x) {
+  return commun.bouton('Lire en entier', '', async () => {
+    const ctx = contexte;
+    let note = null;
+    let motif = '';
+    try {
+      note = await ctx.etat.lireNote(x.cle);
+    } catch (err) {
+      motif = commun.messageErreur(err);
+    }
+    if (contexte !== ctx) return;
+    if (!note || !note.source) {
+      motif = motif || (note && note.erreur) || '';
+      ctx.annoncer('Texte indisponible' + (motif ? ' : ' + motif : '.'));
+      return;
+    }
+    textesEntiers.set(x.cle, { empreinte: x.empreinte, corps: String(note.corps || '') });
+    deplies.add(x.cle);
+    await rendre();
+  });
+}
+
+/* Le corps d'une sortie : un texte à copier tel quel, tout le reste en markdown. */
+function corpsDe(x) {
+  const entier = texteEntier(x);
+  const texte = entier === null ? String(x.corps || '') : entier;
+  const zone = n('div', '');
+  if (texte.trim()) {
+    if (x.nature === 'classement') zone.appendChild(n('div', 'petit muted', 'Pourquoi'));
+    if (x.genre !== 'resultat' && (x.nature === 'text' || x.nature === 'classement')) {
+      zone.appendChild(n('div', 'extrait texte-libre', texte));
+    } else {
+      const md = n('div', 'md');
+      md.appendChild(markdown.rendre(texte));
+      zone.appendChild(md);
+    }
+  }
+  if (tronque(x) && entier === null) {
+    zone.appendChild(n('p', 'aide', x.genre === 'resultat'
+      ? 'Texte peut-être coupé ici.'
+      : 'Texte coupé : lis-le en entier avant de valider. Il se modifie sur le Mac.'));
+    const g = n('div', 'gestes');
+    g.appendChild(boutonLireEntier(x));
+    zone.appendChild(g);
+  }
+  return zone;
+}
+
+function resume(x, listes) {
+  const c = champsDe(x);
+  const r = n('div', 'resume');
+  const tag = (texte) => { if (texte) r.appendChild(n('span', 'tag', texte)); };
+  const ratt = commun.libelleRattachement(listes, c.rattachement);
+  tag(ratt ? ratt + (c.sous_dossier ? ' / ' + c.sous_dossier : '') : '');
+  tag(c.categorie ? commun.libelleDe(listes.categories, c.categorie) : '');
+  tag(c.taille ? commun.libelleTaille(c.taille) : '');
+  tag(c.echeance ? 'échéance ' + c.echeance : '');
+  tag(c.attend ? 'attend : ' + c.attend : '');
+  return r;
+}
+
+/* La source : son titre, et un bouton pour la lire quand c'est une note. */
+function source(x) {
+  const s = x.source && typeof x.source === 'object' ? x.source : null;
+  const chemin = s ? String(s.chemin || '') : '';
+  const zone = n('div', '');
+  if (!s || (!chemin && !s.titre)) return zone;
+  zone.appendChild(n('div', 'petit muted', 'Source : ' + String(s.titre || chemin)));
+  if (/\.md$/.test(chemin)) {
+    const lue = n('div', 'note-lue');
+    const g = n('div', 'gestes');
+    g.appendChild(commun.boutonLireNote(contexte, chemin, 'Lire la source', lue));
+    zone.appendChild(g);
+    zone.appendChild(lue);
+  }
+  return zone;
+}
+
+const annonceValidee = (x) => (x.nature === 'text' ? 'Terminé' : 'Validé') + ' « ' + x.titre + ' »';
+
+function formulaireRelance(x) {
+  const zone = n('div', 'correction');
+  const consigne = document.createElement('textarea');
+  consigne.maxLength = LIMITES.consigne;
+  consigne.placeholder = 'ce qu\'il faut changer';
+  zone.appendChild(commun.champ('Consigne', consigne));
+  const erreur = n('p', 'erreur');
+  erreur.hidden = true;
+  zone.appendChild(erreur);
+  const g = n('div', 'gestes');
+  g.appendChild(commun.bouton('Fermer', 'discret', fermer));
+  g.appendChild(commun.bouton('Relancer', 'primary', async () => {
+    erreur.hidden = !!consigne.value.trim();
+    erreur.textContent = erreur.hidden ? '' : 'Dis ce qu\'il faut changer.';
+    if (!erreur.hidden) return;
+    if (await mettreEnFile(x, 'relancer_sortie', { consigne: consigne.value.trim() }, 'Relancé « ' + x.titre + ' »')) await fermer();
+  }));
+  zone.appendChild(g);
+  zone.appendChild(n('p', 'aide', 'Une passe refait le texte avec ta consigne ; la nouvelle version revient ici.'));
+  return zone;
+}
+
+/* Le dossier, le sous-dossier et les champs d'action, sur les seules valeurs de l'état. */
+function champsClassement(x, m, listes, zone) {
+  const c = champsDe(x);
+  const lire = {};
+  if (m.dossier) {
+    const opts = [{ valeur: '', libelle: 'Aucun dossier' }]
+      .concat((listes.rattachements || []).map((r) => ({ valeur: r.valeur, libelle: r.libelle })));
+    if (c.rattachement && !opts.some((o) => o.valeur === c.rattachement)) {
+      opts.push({ valeur: c.rattachement, libelle: c.rattachement + ' (absent du vault lu)' });
+    }
+    const dossier = commun.selecteur(opts, c.rattachement);
+    zone.appendChild(commun.champ('Dossier', dossier));
+    lire.rattachement = () => dossier.value;
+    if (m.sous_dossier) {
+      const place = n('div', '');
+      let sous = null;
+      const maj = () => {
+        while (place.firstChild) place.removeChild(place.firstChild);
+        const connus = commun.sousDossiersDe(listes, dossier.value);
+        const courant = dossier.value === c.rattachement ? c.sous_dossier : '';
+        // Vide vaut « inchangé » : retirer un sous-dossier proposé demande de changer de dossier.
+        const choix = [{ valeur: '', libelle: courant ? 'Inchangé' : 'Racine du dossier' }].concat(connus.map((v) => ({ valeur: v, libelle: v })));
+        if (courant && !connus.includes(courant)) choix.push({ valeur: courant, libelle: courant + ' (absent du vault lu)' });
+        sous = commun.selecteur(choix, courant);
+        place.appendChild(commun.champ('Sous-dossier', sous));
+        place.hidden = !dossier.value;
+      };
+      dossier.addEventListener('change', maj);
+      maj();
+      zone.appendChild(place);
+      lire.sous_dossier = () => (dossier.value ? sous.value : '');
+    }
+  }
+  if (m.action) {
+    const taille = commun.selecteur([{ valeur: '', libelle: c.taille ? 'Inchangée' : 'À dimensionner' }]
+      .concat((listes.tailles || []).map((t) => ({ valeur: t, libelle: commun.libelleTaille(t) }))), c.taille);
+    const echeance = commun.saisie('date', c.echeance);
+    const categorie = commun.selecteur([{ valeur: '', libelle: c.categorie ? 'Inchangée' : 'À choisir' }]
+      .concat((listes.categories || []).map(([v, l]) => ({ valeur: v, libelle: l }))), c.categorie);
+    const attend = commun.saisie('text', c.attend, { maxlength: String(LIMITES.attend), placeholder: 'qui (slug)', autocomplete: 'off' });
+    const champAttend = commun.champ('En attente de', attend);
+    const rangee = n('div', 'ligne-champs');
+    rangee.appendChild(commun.champ('Taille', taille));
+    rangee.appendChild(commun.champ('Échéance', echeance));
+    zone.appendChild(rangee);
+    zone.appendChild(commun.champ('Colonne', categorie));
+    zone.appendChild(champAttend);
+    const maj = () => { champAttend.hidden = (categorie.value || c.categorie) !== commun.CATEGORIE_ATTENTE; };
+    categorie.addEventListener('change', maj);
+    maj();
+    lire.taille = () => taille.value;
+    lire.echeance = () => echeance.value;
+    lire.categorie = () => categorie.value;
+    lire.attend = () => (champAttend.hidden ? '' : attend.value);
+  }
+  return lire;
+}
+
+/* Rend {zone, saisie} : le formulaire, et ce qu'il porte au moment de l'appel. */
+function formulaireModification(x, listes) {
+  const m = champsModifiables(x);
+  const zone = n('div', 'correction');
+  const lire = {};
+  const saisie = () => {
+    const s = { type: typeRetenu(x) };
+    for (const [nom, f] of Object.entries(lire)) s[nom] = f();
+    return s;
+  };
+  if (m.titre) {
+    const titre = commun.saisie('text', x.titre, { maxlength: String(LIMITES.titre), autocomplete: 'off' });
+    zone.appendChild(commun.champ('Titre', titre));
+    lire.titre = () => titre.value;
+  }
+  if (m.corps) {
+    const corps = document.createElement('textarea');
+    corps.className = 'long';
+    corps.maxLength = LIMITES.corps;
+    // Un champ de saisie ramène les fins de ligne à « \n » : le texte lu s'y compare ainsi.
+    corps.value = String(x.corps || '');
+    const depart = corps.value;
+    zone.appendChild(commun.champ('Texte', corps));
+    lire.corps = () => (corps.value === depart ? String(x.corps || '') : corps.value);
+  }
+  Object.assign(lire, champsClassement(x, m, listes, zone));
+  const erreur = n('p', 'erreur');
+  erreur.hidden = true;
+  zone.appendChild(erreur);
+  const g = n('div', 'gestes');
+  g.appendChild(commun.bouton('Fermer', 'discret', fermer));
+  if (x.nature === 'text') {
+    g.appendChild(commun.bouton('Copier', 'primary', () => commun.copier(contexte, lire.corps())));
+    zone.appendChild(g);
+    zone.appendChild(n('p', 'aide', 'Ta version sert à la copie : elle n\'est pas gardée dans le vault.'));
+    return { zone, saisie };
+  }
+  g.appendChild(commun.bouton('Valider', 'primary valider', async () => {
+    const s = saisie();
+    const obstacle = obstacleValidation(x, s);
+    erreur.hidden = !obstacle;
+    erreur.textContent = obstacle || '';
+    if (obstacle) return;
+    if (await mettreEnFile(x, 'valider_sortie', parametresValidation(x, s), annonceValidee(x))) await fermer();
+  }));
+  zone.appendChild(g);
+  return { zone, saisie };
+}
+
+function boutons(x) {
+  const g = n('div', 'gestes');
+  if (x.genre === 'resultat') {
+    g.appendChild(commun.bouton('Ranger', 'primary', () => mettreEnFile(x, 'ranger_resultat', {}, 'Rangé « ' + x.titre + ' »')));
+    return g;
+  }
+  const m = champsModifiables(x);
+  g.appendChild(commun.bouton('Écarter', 'discret', () => mettreEnFile(x, 'ecarter_sortie', {}, 'Écarté « ' + x.titre + ' »')));
+  g.appendChild(commun.bouton('Relancer…', '', () => ouvrir(x, 'relancer')));
+  if (m.titre || m.corps || m.dossier) g.appendChild(commun.bouton('Modifier', '', () => ouvrir(x, 'modifier')));
+  if (x.nature === 'text' && texteACopier(x) !== null) {
+    g.appendChild(commun.bouton('Copier', '', () => commun.copier(contexte, texteACopier(x))));
+  }
+  g.appendChild(commun.bouton(x.nature === 'text' ? 'Terminé' : 'Valider', 'primary valider', () => {
+    const obstacle = obstacleValidation(x);
+    if (obstacle) {
+      contexte.annoncer(obstacle);
+      return ouvrir(x, 'modifier');
+    }
+    return mettreEnFile(x, 'valider_sortie', parametresValidation(x, { type: typeRetenu(x) }), annonceValidee(x));
+  }));
+  return g;
+}
+
+/* Note ou Décision, sur la carte elle-même : le choix vaut pour « Valider » et pour le formulaire. */
+function choixType(x, surChoix) {
+  const s = commun.selecteur(geste.TYPES_NOTE.map((t) => ({ valeur: t, libelle: commun.LIBELLES_TYPE_NOTE[t] })), typeRetenu(x));
+  s.addEventListener('change', () => {
+    retenirType(x, s.value);
+    surChoix();
+  });
+  return commun.champ('Type', s);
+}
+
+/* La carte de sortie, la même pour toutes les natures (L3-07). */
+function carteDe(x, etat) {
+  const listes = etat.listes || {};
+  const carte = n('div', 'carte sortie');
+  const haut = n('div', 'resume');
+  haut.appendChild(commun.etiquetteIA());
+  haut.appendChild(n('span', '', x.genre === 'resultat' ? 'Résultat' : LIBELLES_NATURE[x.nature] || 'Autre'));
+  if (x.action) haut.appendChild(n('span', 'tag', commun.libelleAction(etat, x.action)));
+  const date = commun.dateVault(x.cree_le);
+  if (date) haut.appendChild(n('span', 'petit muted', date));
+  carte.appendChild(haut);
+  carte.appendChild(n('div', 'titre-carte', String(x.titre || '')));
+
+  const enForme = ouvert && ouvert.cle === x.cle ? ouvert.mode : '';
+  if (x.genre === 'resultat') {
+    const pli = n('details', 'pli');
+    pli.open = deplies.has(x.cle);
+    pli.addEventListener('toggle', () => { if (pli.open) deplies.add(x.cle); else deplies.delete(x.cle); });
+    pli.appendChild(n('summary', '', 'Lire'));
+    pli.appendChild(corpsDe(x));
+    carte.appendChild(pli);
+  } else {
+    if (enForme !== 'modifier') carte.appendChild(resume(x, listes));
+    if (enForme !== 'modifier' || !champsModifiables(x).corps) carte.appendChild(corpsDe(x));
+  }
+  if (!enForme) carte.appendChild(source(x));
+  // Un geste en route dit lui-même ce qu'il porte, même après un redémarrage hors réseau.
+  const fait = gesteFait(entreesCourantes, x);
+  const envoye = (fait && fait.geste.verbe === 'valider_sortie' && fait.geste.parametres) || {};
+  retenirType(x, envoye.type);
+  const modifiable = !fait && verbesPour(x).includes('valider_sortie');
+  const forme = modifiable && enForme === 'modifier' ? formulaireModification(x, listes) : null;
+  const ligne = n('div', aValiderSurMac(x) ? 'consequence externe' : 'consequence');
+  // La ligne dit ce que « Valider » enverrait maintenant ; rien tant que la saisie ne se valide pas.
+  const dire = () => {
+    const s = forme ? forme.saisie() : { type: typeRetenu(x) };
+    const bloquee = !fait && obstacleValidation(x, s) !== null;
+    ligne.textContent = bloquee ? '' : ligneEffet(x, fait ? envoye : parametresValidation(x, s), listes);
+    ligne.hidden = !ligne.textContent;
+  };
+  dire();
+  if (forme) for (const evenement of ['input', 'change']) forme.zone.addEventListener(evenement, dire);
+  if (modifiable && champsModifiables(x).type && enForme !== 'relancer') carte.appendChild(choixType(x, dire));
+  if (x.effet && x.genre !== 'resultat') carte.appendChild(ligne);
+  for (const badge of commun.noeudsBadges(entreesCourantes, cibleDe(x).nature, x.cle)) carte.appendChild(badge);
+
+  if (aValiderSurMac(x)) {
+    carte.appendChild(n('div', 'mac', '⌂ ' + commun.A_VALIDER_SUR_MAC));
+  } else if (x.a_refaire === true) {
+    carte.appendChild(n('p', 'aide', 'En préparation : une passe la refait avec ta consigne.'));
+  } else if (!x.empreinte) {
+    carte.appendChild(n('p', 'aide', 'Empreinte absente de l\'état lu : aucun geste possible sur cette carte.'));
+  } else if (!fait) {
+    if (forme) carte.appendChild(forme.zone);
+    else if (enForme === 'relancer') carte.appendChild(formulaireRelance(x));
+    else carte.appendChild(boutons(x));
+  }
+  return carte;
+}
+
+async function rendre() {
+  if (!hote) return;
+  const cible = hote;
+  try {
+    entreesCourantes = (await contexte.file.entrees()) || [];
+  } catch (err) {
+    entreesCourantes = [];
+  }
+  if (cible !== hote) return;
+  while (cible.firstChild) cible.removeChild(cible.firstChild);
+  if (contexte.verrouille()) {
+    oublier();
+    commun.vueVerrouillee(cible, contexte);
+    return;
+  }
+  const etat = (contexte.etat.courant() || {}).etat;
+  if (!etat) {
+    cible.appendChild(n('p', 'aide', 'Aucun état lu pour l\'instant.'));
+    return;
+  }
+  if (!commun.sortiePresente(etat)) {
+    cible.appendChild(n('p', 'aide', 'Le vault lu ne porte pas encore de sorties : mets d\'abord le Mac à jour.'));
+    return;
+  }
+  const g = grouper(commun.sortiesDe(etat));
+  const section = (titre, liste) => {
+    if (!liste.length) return;
+    cible.appendChild(n('div', 'sec', titre + ' · ' + liste.length));
+    for (const x of liste) cible.appendChild(carteDe(x, etat));
+  };
+  section('À valider', g.propositions);
+  section('Résultats à lire', g.resultats);
+  section('Sur le Mac', g.surMac);
+  section('À refaire', g.aRefaire);
+  if (!cible.firstChild) cible.appendChild(n('p', 'vide', 'Rien dans Sortie.'));
+  cible.appendChild(n('p', 'aide', commun.PHRASE_CYCLE + ' Ce qui sort du vault se valide sur le Mac.'));
+}
+
+function oublier() {
+  ouvert = null;
+  deplies.clear();
+  textesEntiers.clear();
+  typesChoisis.clear();
+}
+
+export function monter(conteneur, ctx) {
+  hote = conteneur;
+  contexte = ctx;
+  ouvert = null;
+  return rendre();
+}
+
+export function demonter() {
+  // Inbox démonte aussi un onglet qui n'est pas affiché : un type rendu par une annulation
+  // faite depuis un autre écran doit y survivre.
+  if (hote) oublier();
+  hote = null;
+  contexte = null;
+}
+
+// Un nouvel état ou un geste parti n'efface pas un formulaire ouvert : il s'affiche à sa fermeture.
+export function surEtat() {
+  if (!ouvert) rendre();
+}
+
+export function surFile() {
+  if (!ouvert) rendre();
+}
+
+export function surCoffre() {
+  rendre();
+}

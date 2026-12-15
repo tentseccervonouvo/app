@@ -14,19 +14,19 @@
  */
 'use strict';
 
-const VERSION = 'coquille-2';  // égale à VERSION de js/noyau/config.js
+const VERSION = 'coquille-3';  // égale à VERSION de js/noyau/config.js
 const CACHE = VERSION;
 const PREFIXE_CACHE = 'coquille-';
 
-// Liste fermée de §9.1, sans .nojekyll, plus la racine de la portée.
+// Liste fermée de §9.1, sans .nojekyll ni les anciennes icônes, plus la racine de la portée.
 const FICHIERS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './sw.js',
-  './icone.svg',
-  './icone-192.png',
-  './icone-512.png',
+  './2crvo.svg',
+  './2crvo-192.png',
+  './2crvo-512.png',
   './css/app.css',
   './js/app.js',
   './js/noyau/config.js',
@@ -40,10 +40,14 @@ const FICHIERS = [
   './js/noyau/partages.js',
   './js/noyau/markdown.js',
   './js/noyau/frontmatter.js',
+  './js/noyau/liens.js',
   './js/ecrans/commun.js',
   './js/ecrans/aujourdhui.js',
+  './js/ecrans/inbox.js',
   './js/ecrans/entree.js',
+  './js/ecrans/sortie.js',
   './js/ecrans/taches.js',
+  './js/ecrans/agir.js',
   './js/ecrans/capture.js',
   './js/ecrans/texte-recu.js',
   './js/ecrans/etat.js',

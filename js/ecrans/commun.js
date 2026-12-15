@@ -8,6 +8,9 @@
  */
 
 import * as dom from '../noyau/dom.js';
+import * as liens from '../noyau/liens.js';
+import * as markdown from '../noyau/markdown.js';
+import { ACTIONS_CARTE, ACTIONS_DEMANDE } from '../noyau/geste.js';
 import { DELAI_ANNULATION_MS as DELAI_ANNULATION } from '../noyau/config.js';
 
 /* --------------------------- Constantes reprises du code --------------------------- */
@@ -32,7 +35,21 @@ export const SOUS_TITRE_EXPRESS = 'moins de 5 min';
 // Les deux choix de l'assigné. Le téléphone dit « Moi » : aucun nom dans les fichiers publiés.
 export const CHOIX_MOI = 'Moi';
 export const CHOIX_IA = '✦ IA';
-export const PHRASE_AUCUNE_PASSE = 'Aucune passe ne lit encore ces cartes.';
+
+// Les états d'une carte confiée, calculés par le Mac (contrat du lot 3, §4.2).
+export const ETATS_CARTE_IA = Object.freeze({
+  sans_action: 'action à choisir',
+  en_file: 'en file',
+  a_valider: 'à valider dans Sortie',
+  a_refaire: 'à refaire',
+});
+
+// Une passe et les gestes (contrat du lot 3, §6.3 ; L3-25).
+export const PHRASE_PASSE = 'Une passe n\'applique aucun geste : le Mac le fait à son prochain cycle.';
+const NATURES_PASSE = Object.freeze({ matin: 'passe du matin', demande: 'à la demande' });
+
+// Ce que porte une carte qui attend le Mac, et pourquoi elle n'a aucun bouton ici.
+export const A_VALIDER_SUR_MAC = 'À valider sur le Mac';
 
 // Libellés des tailles, repris de `scripts/board_app/views/inbox.py` (TAILLES). Les
 // valeurs proposées viennent toujours de `listes.tailles` ; ce tableau ne fait que les
@@ -44,6 +61,9 @@ export const LIBELLES_TAILLE = Object.freeze({
   xl: 'xl · à décomposer',
 });
 
+// Ce que devient une proposition de nature `note` (contrat du lot 3, §1.1 : `p_type`).
+export const LIBELLES_TYPE_NOTE = Object.freeze({ note: 'Note', decision: 'Décision' });
+
 // Libellés des verbes, pour la feuille État et les annonces.
 export const LIBELLES_VERBE = Object.freeze({
   capturer: 'Capturer',
@@ -53,6 +73,11 @@ export const LIBELLES_VERBE = Object.freeze({
   creer_action: 'Ajouter une action',
   modifier_carte: 'Modifier',
   assigner: 'Assigner',
+  valider_sortie: 'Valider',
+  relancer_sortie: 'Relancer',
+  ecarter_sortie: 'Écarter',
+  ranger_resultat: 'Ranger',
+  demander_action: 'Demander',
 });
 
 export const PHRASE_CYCLE = 'Appliqué au prochain cycle du Mac, et par lui seul.';
@@ -82,6 +107,14 @@ export function heureLue(luLe, maintenant = new Date()) {
 export function heureDe(valeur) {
   const m = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/.exec(String(valeur || ''));
   return m ? m[1] : '';
+}
+
+/* Un horodatage du vault dit comme heureLue, sans conversion de fuseau ; '' s'il est illisible. */
+export function dateVault(valeur, jour = jourLocal()) {
+  const heure = heureDe(valeur);
+  if (!heure) return '';
+  const d = String(valeur).slice(0, 10);
+  return d === jour ? heure : d.slice(8, 10) + '.' + d.slice(5, 7) + ' à ' + heure;
 }
 
 /* Le libellé d'un slug dans une liste de paires [slug, libellé] ; le slug à défaut. */
@@ -137,6 +170,89 @@ export function titreEntree(etat, chemin) {
   return '';
 }
 
+/* Le titre d'une sortie d'après sa clé ; '' si l'état ne la porte pas. */
+export function titreSortie(etat, cle) {
+  for (const x of sortiesDe(etat)) {
+    if (x.cle === cle) return String(x.titre || '');
+  }
+  return '';
+}
+
+/* Le titre de la cible d'un geste, quelle que soit sa nature ; à défaut, le nom du fichier. */
+function titreCible(etat, nature, cle) {
+  if (nature === 'carte') return titreCarte(etat, cle) || cle;
+  const titre = nature === 'sortie' || nature === 'resultat' ? titreSortie(etat, cle) : titreEntree(etat, cle);
+  return titre || cle.split('/').pop();
+}
+
+/* ---------------- Ce que l'état du Mac permet (contrat du lot 3, §5) ---------------- */
+
+/*
+ * Un Mac pas encore à jour écrit un état sans les clés du lot 3. Chaque geste nouveau
+ * s'appuie sur la présence de sa clé : l'app ne propose alors rien que ce Mac refuserait.
+ */
+
+/* Vrai si l'état porte les sorties : le Mac connaît alors les verbes de sortie. */
+export function sortiePresente(etat) {
+  return !!etat && Array.isArray(etat.sortie);
+}
+
+export function sortiesDe(etat) {
+  return sortiePresente(etat) ? etat.sortie.filter((x) => x && typeof x === 'object') : [];
+}
+
+/* Le nombre de sorties qui attendent, sans celles qui sont à refaire. */
+export function attenteSortie(etat) {
+  if (!sortiePresente(etat)) return 0;
+  const n = etat.attente ? Number(etat.attente.sortie) : NaN;
+  return Number.isFinite(n) ? n : sortiesDe(etat).filter((x) => x.a_refaire !== true).length;
+}
+
+/* Les actions du téléphone, telles que l'état les liste ; null si l'état n'en dit rien. */
+export function actionsDe(etat) {
+  return etat && Array.isArray(etat.actions) ? etat.actions.filter((a) => a && typeof a === 'object' && a.nom) : null;
+}
+
+/* Vrai si l'action peut partir en demande : listée par le Mac, et connue de ce téléphone. */
+export function actionDemandable(etat, nom) {
+  return ACTIONS_DEMANDE.includes(nom) && (actionsDe(etat) || []).some((a) => a.nom === nom && a.demandable === true);
+}
+
+/* Le libellé d'une action, lu dans l'état ; son nom à défaut. */
+export function libelleAction(etat, nom) {
+  for (const a of actionsDe(etat) || []) if (a.nom === nom && a.libelle) return String(a.libelle);
+  return String(nom || '');
+}
+
+/* Les actions qu'une carte confiée peut porter : [[slug, libellé]] ; [] avant le lot 3. */
+export function actionsCarte(etat) {
+  const l = etat && etat.listes && etat.listes.actions_ia;
+  return (Array.isArray(l) ? l : []).filter((p) => Array.isArray(p) && ACTIONS_CARTE.includes(p[0]));
+}
+
+/* ---------------------- La dernière passe (contrat du lot 3, §5 ; L3-24) ---------------------- */
+
+/* « 07:02, passe du matin », ou la phrase qui dit qu'aucune n'a tourné ; null sans la clé. */
+export function textePasse(etat, maintenant = new Date()) {
+  const p = etat && etat.passes;
+  if (!p || typeof p !== 'object') return null;
+  const h = p.derniere ? heureLue(p.derniere.debut, maintenant) : '';
+  if (!h) return 'aucune pour l\'instant';
+  const nature = NATURES_PASSE[p.derniere.nature];
+  return h + (nature ? ', ' + nature : '');
+}
+
+/*
+ * Le brief du jour manque : le Mac le dit, ou l'état ne porte que celui d'un jour passé
+ * (lu avant que le Mac ait tourné, par exemple). Un brief à la date du téléphone l'emporte.
+ */
+export function briefAbsent(etat, jour) {
+  if (!etat || !etat.passes || typeof etat.passes !== 'object') return false;
+  const cle = etat.brief ? String(etat.brief.period_key || '') : '';
+  if (cle === jour) return false;
+  return etat.passes.brief_absent === true || (!!cle && cle < jour);
+}
+
 function guillemets(texte) {
   return '« ' + texte + ' »';
 }
@@ -162,7 +278,21 @@ export function decrireGeste(geste, etat) {
     case 'modifier_carte':
       return 'Modifier ' + nomCarte();
     case 'assigner':
-      return p.ia ? 'Confier ' + nomCarte() + ' à l\'IA' : 'Reprendre ' + nomCarte();
+      return p.ia
+        ? 'Confier ' + nomCarte() + ' à l\'IA' + (p.action ? ' : ' + libelleDe(actionsCarte(etat), p.action) : '')
+        : 'Reprendre ' + nomCarte();
+    case 'valider_sortie':
+      return 'Valider ' + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle))
+        + (p.type ? ' (' + (LIBELLES_TYPE_NOTE[p.type] || p.type) + ')' : '');
+    case 'relancer_sortie':
+    case 'ecarter_sortie':
+    case 'ranger_resultat':
+      return LIBELLES_VERBE[geste.verbe] + ' ' + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle));
+    case 'demander_action': {
+      const debut = [...String(p.texte || '').trim().split('\n')[0]];
+      return 'Demander ' + libelleAction(etat, p.action)
+        + (debut.length ? ' ' + guillemets(debut.slice(0, 60).join('') + (debut.length > 60 ? '…' : '')) : '');
+    }
     default:
       return String(geste.verbe || 'geste');
   }
@@ -186,9 +316,7 @@ export function decrireLigneRegistre(ligne, etat) {
   const verbe = LIBELLES_VERBE[ligne.verbe] || String(ligne.verbe || 'geste');
   const cible = ligne.cible || null;
   if (!cible) return verbe;
-  const cle = String(cible.cle || '');
-  const nom = cible.nature === 'carte' ? (titreCarte(etat, cle) || cle) : (titreEntree(etat, cle) || cle.split('/').pop());
-  return verbe + ' ' + guillemets(nom);
+  return verbe + ' ' + guillemets(titreCible(etat, cible.nature, String(cible.cle || '')));
 }
 
 /* Un instant en millisecondes, qu'il soit donné en nombre ou en chaîne ISO ; NaN sinon. */
@@ -245,17 +373,17 @@ export function nomCourtGeste(geste) {
 }
 
 /*
- * L'assigné demandé en dernier pour une carte, tant que le Mac ne l'a pas appliqué :
- * true, false, ou null si aucun geste `assigner` n'attend. Le plus récent se lit sur
- * `cree_le`, l'ordre du Mac : deux identifiants de la même seconde ne disent pas lequel suit.
+ * Les paramètres du dernier `assigner` demandé pour une carte, tant que le Mac ne l'a pas
+ * appliqué ; null si aucun n'attend. Le plus récent se lit sur `cree_le`, l'ordre du Mac :
+ * deux identifiants de la même seconde ne disent pas lequel suit.
  */
-export function assigneEnAttente(entrees, cle) {
+export function assignerEnAttente(entrees, cle) {
   let dernier = null;
   for (const e of gestesPour(entrees, 'carte', cle)) {
     if (e.geste.verbe !== 'assigner' || (e.etat !== 'en_file' && e.etat !== 'envoye')) continue;
     if (!dernier || String(e.geste.cree_le || '') >= String(dernier.cree_le || '')) dernier = e.geste;
   }
-  return dernier ? dernier.parametres.ia === true : null;
+  return dernier ? dernier.parametres : null;
 }
 
 /* Le texte du badge d'un geste précédé de son nom court : « Déplacer vers Focus · envoyé … ». */
@@ -452,6 +580,83 @@ export function bouton(texte, classe, action) {
     });
   }
   return b;
+}
+
+/*
+ * Des onglets : deux boutons accolés, l'actif marqué. choix : [{cle, libelle}]. `surChoix`
+ * reçoit la clé touchée.
+ */
+export function onglets(nom, choix, actif, surChoix) {
+  const barre = n('div', 'seg onglets');
+  barre.setAttribute('role', 'tablist');
+  barre.setAttribute('aria-label', nom);
+  for (const { cle, libelle } of choix) {
+    const b = bouton(libelle, cle === actif ? 'on' : '', () => surChoix(cle));
+    b.dataset.onglet = cle;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(cle === actif));
+    barre.appendChild(b);
+  }
+  return barre;
+}
+
+/* « Lancer une passe » (L3-25) : la page des routines, où l'on touche « Run now ». */
+export function blocPasse(etat, jour) {
+  const texte = textePasse(etat);
+  if (texte === null) return null;
+  const carte = n('div', 'carte passe');
+  if (briefAbsent(etat, jour)) {
+    carte.appendChild(n('div', 'titre-carte', 'Brief absent'));
+    carte.appendChild(n('div', 'petit muted', 'Le vault lu ne porte pas de brief pour aujourd\'hui.'));
+  }
+  carte.appendChild(n('div', '', 'Dernière passe : ' + texte));
+  const g = n('div', 'gestes');
+  g.appendChild(liens.lien(liens.adresseRoutines(), 'Lancer une passe'));
+  carte.appendChild(g);
+  carte.appendChild(n('p', 'aide', 'Sur la page qui s\'ouvre, touche « Run now » (30 lancements par heure au plus).'));
+  carte.appendChild(n('p', 'aide', PHRASE_PASSE));
+  return carte;
+}
+
+/* Copie un texte dans le presse-papiers et le dit. Rien ne sort du téléphone. */
+export async function copier(ctx, texte) {
+  try {
+    await navigator.clipboard.writeText(String(texte));
+  } catch (err) {
+    ctx.annoncer('Copie impossible ici : appuie longuement sur le texte pour le copier.');
+    return false;
+  }
+  ctx.annoncer('Texte copié.');
+  return true;
+}
+
+/*
+ * Un bouton qui télécharge une note par le jeton B et l'affiche dans `zone`, chemin lu dans
+ * l'état. Le corps passe par markdown.rendre, jamais comme du HTML.
+ */
+export function boutonLireNote(ctx, chemin, libelle, zone) {
+  return bouton(libelle, '', async () => {
+    dom.vider(zone);
+    zone.appendChild(n('p', 'aide', 'Lecture…'));
+    let note;
+    try {
+      note = await ctx.etat.lireNote(chemin);
+    } catch (err) {
+      dom.vider(zone);
+      zone.appendChild(n('p', 'erreur', 'Note illisible : ' + messageErreur(err)));
+      return;
+    }
+    dom.vider(zone);
+    if (!note || !note.source) {
+      zone.appendChild(n('p', 'erreur', 'Note indisponible' + (note && note.erreur ? ' : ' + note.erreur : '.')));
+      return;
+    }
+    if (note.source === 'cache') zone.appendChild(n('p', 'aide', 'Copie gardée sur ce téléphone' + (note.erreur ? ' (' + note.erreur + ')' : '') + '.'));
+    const corps = n('div', 'md');
+    corps.appendChild(markdown.rendre(String(note.corps || '')));
+    zone.appendChild(corps);
+    if (note.anomalies && note.anomalies.length) zone.appendChild(n('p', 'aide', 'Frontmatter lu en partie : ' + note.anomalies.join(' ; ')));
+  });
 }
 
 /* Un champ étiqueté. */

@@ -179,6 +179,13 @@ export async function monter(conteneur, ctx) {
     corps.appendChild(g);
   }
 
+  // La dernière passe et « Lancer une passe » (contrat du lot 3, §6.3)
+  const passe = commun.blocPasse(etat, commun.jourLocal());
+  if (passe) {
+    corps.appendChild(n('div', 'sec', 'Passes'));
+    corps.appendChild(passe);
+  }
+
   // Arrêt de la file (E8, L1-32)
   let arret = null;
   try { arret = await ctx.file.arret(); } catch (err) { arret = null; }

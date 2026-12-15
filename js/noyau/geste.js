@@ -1,6 +1,7 @@
 /*
  * Le geste, version 1 (contrat du lot 1, §2 et §9.3 ; verbe `assigner` et colonnes du
- * lot 2 : contrat du lot 2, §1, §3 et §6).
+ * lot 2 : contrat du lot 2, §1, §3 et §6 ; verbes de sortie et `demander_action` :
+ * contrat du lot 3, §2).
  *
  * Le téléphone contrôle pour aider l'utilisateur ; l'applicateur du Mac contrôle pour
  * de bon, contre la même liste fermée. PARAMETRES est la recopie de §2.5 pour
@@ -17,7 +18,7 @@ export const FORME_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
 
 export const VERBES_ACTIFS = Object.freeze([
   'capturer', 'valider_classement', 'ecarter', 'deplacer_carte', 'creer_action', 'modifier_carte',
-  'assigner',
+  'assigner', 'valider_sortie', 'relancer_sortie', 'ecarter_sortie', 'ranger_resultat', 'demander_action',
 ]);
 
 // Valeurs reprises du code du Mac, citées par §2.5 :
@@ -25,6 +26,8 @@ export const VERBES_ACTIFS = Object.freeze([
 // arbitrage.TAILLES (scripts/arbitrage.py), kanban_add.COLUMNS (scripts/kanban_add.py).
 const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'capture']);
 const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
+// Ce que devient une proposition de nature `note` (`p_type`, contrat du lot 3, §1.1).
+export const TYPES_NOTE = Object.freeze(['note', 'decision']);
 // 2026-12-15, lot 2 : `express` est la colonne des actions de moins de 5 minutes, `courte`
 // celle de « Tâche courte », l'ancienne « Quick ».
 const CATEGORIES = Object.freeze(['backlog', 'courte', 'delegue', 'express', 'p1', 'waiting']);
@@ -35,6 +38,13 @@ const COLONNES = Object.freeze(['Inbox', 'Express', 'Tâche courte', 'On Hold', 
 // viennent de listes.rattachements de l'état. Borne proposée, contrôlée ici pour
 // aider ; le Mac reste seul juge du chemin.
 const LIMITE_SOUS_DOSSIER = 120;
+// Le chemin d'une note donnée en source : borne proposée, pour la même raison.
+const LIMITE_CHEMIN = 500;
+
+// Contrat du lot 3, §2 : les actions qu'une demande peut nommer, et celles qu'une carte
+// confiée à l'IA peut porter. Les suivantes entrent avec leur skill, au lot 4.
+export const ACTIONS_DEMANDE = Object.freeze(['journal', 'brief']);
+export const ACTIONS_CARTE = Object.freeze(['brief']);
 
 /*
  * type : 'choix' (valeurs), 'texte', 'chemin' (relatif, sans « .. », sans « / » en
@@ -85,9 +95,38 @@ export const PARAMETRES = Object.freeze({
     attend: P('texte', false, { limite: LIMITES.attend, vide: true }),
   }),
   // Un booléen, obligatoire : `true` confie la carte à l'IA, `false` la reprend. Le geste
-  // ne nomme personne, ce fichier non plus (contrat du lot 2, §3).
+  // ne nomme personne, ce fichier non plus (contrat du lot 2, §3). Confier demande une
+  // action, reprendre n'en admet pas (contrat du lot 3, §2 ; regleDuVerbe).
   assigner: Object.freeze({
     ia: P('booleen', true),
+    action: P('choix', false, { valeurs: ACTIONS_CARTE }),
+    consigne: P('texte', false, { limite: LIMITES.consigne_carte }),
+  }),
+  // Les champs admis dépendent de la nature de la proposition : l'écran n'envoie que ceux
+  // qu'elle porte, et le Mac reste seul juge (contrat du lot 3, §2).
+  valider_sortie: Object.freeze({
+    titre: P('texte', false, { limite: LIMITES.titre, nonVide: true }),
+    corps: P('texte', false, { limite: LIMITES.corps }),
+    type: P('choix', false, { valeurs: TYPES_NOTE }),
+    rattachement: P('rattachement', false),
+    aucun: P('booleen', false),
+    sous_dossier: P('chemin', false, { limite: LIMITE_SOUS_DOSSIER }),
+    categorie: P('choix', false, { valeurs: CATEGORIES }),
+    echeance: P('date', false),
+    taille: P('choix', false, { valeurs: TAILLES }),
+    attend: P('texte', false, { limite: LIMITES.attend }),
+  }),
+  relancer_sortie: Object.freeze({
+    consigne: P('texte', true, { limite: LIMITES.consigne, nonVide: true }),
+  }),
+  ecarter_sortie: Object.freeze({
+    motif: P('texte', false, { limite: LIMITES.motif }),
+  }),
+  ranger_resultat: Object.freeze({}),
+  demander_action: Object.freeze({
+    action: P('choix', true, { valeurs: ACTIONS_DEMANDE }),
+    texte: P('texte', false, { limite: LIMITES.texte_action }),
+    source: P('chemin', false, { limite: LIMITE_CHEMIN }),
   }),
 });
 
@@ -100,7 +139,15 @@ export const NATURE_CIBLE = Object.freeze({
   creer_action: null,
   modifier_carte: 'carte',
   assigner: 'carte',
+  valider_sortie: 'sortie',
+  relancer_sortie: 'sortie',
+  ecarter_sortie: 'sortie',
+  ranger_resultat: 'resultat',
+  demander_action: null,
 });
+
+// Une cible désignée par un chemin vit dans un seul dossier (§2.4 ; contrat du lot 3, §2).
+const DOSSIER_CIBLE = Object.freeze({ entree: '00-inbox/', sortie: '_outbox/', resultat: '_briefs/' });
 
 // Caractères de contrôle (hors saut de ligne et tabulation), et caractères de
 // direction U+202A à U+202E et U+2066 à U+2069, que l'applicateur refuse aussi :
@@ -186,7 +233,23 @@ function parametresPropres(verbe, parametres) {
   if (verbe === 'modifier_carte' && !Object.keys(propres).length) {
     throw new GesteInvalide('parametres', 'aucune modification demandée');
   }
+  regleDuVerbe(verbe, propres);
   return propres;
+}
+
+/* Les règles qui lient deux paramètres d'un même verbe (contrat du lot 3, §2). */
+function regleDuVerbe(verbe, p) {
+  if (verbe === 'assigner') {
+    if (p.ia && p.action === undefined) throw new GesteInvalide('parametres', 'choisir une action', 'action');
+    if (!p.ia && p.action !== undefined) throw refus('action');
+    if (!p.ia && p.consigne !== undefined) throw refus('consigne');
+  }
+  if (verbe === 'demander_action' && p.action === 'journal' && !String(p.texte || '').trim()) throw refus('texte');
+  if (verbe === 'valider_sortie' && p.aucun === true && p.rattachement !== undefined) throw refus('rattachement');
+  // `type` ne vaut que pour une note. La cible ne dit pas la nature de la proposition : ici,
+  // seul se voit un champ qu'une note n'admet pas ; l'écran refuse les autres natures.
+  if (verbe === 'valider_sortie' && p.type !== undefined
+    && ['sous_dossier', 'categorie', 'echeance', 'taille', 'attend'].some((nom) => p[nom] !== undefined)) throw refus('type');
 }
 
 function ciblePropre(verbe, cible) {
@@ -202,9 +265,10 @@ function ciblePropre(verbe, cible) {
   if (typeof cible.cle !== 'string' || !cible.cle || CONTROLE.test(cible.cle)) {
     throw new GesteInvalide('forme', 'cible mal formée');
   }
-  // §2.4 : une entrée est un chemin relatif sous 00-inbox/ (le Mac le revérifie).
-  if (nature === 'entree' && (!cible.cle.startsWith('00-inbox/') || cible.cle.includes('..') || cible.cle.includes('\\'))) {
-    throw new GesteInvalide('forme', 'cible hors de 00-inbox');
+  // Un chemin relatif sous le dossier de sa nature (le Mac le revérifie).
+  const dossier = DOSSIER_CIBLE[nature];
+  if (dossier && (!cible.cle.startsWith(dossier) || cible.cle.includes('..') || cible.cle.includes('\\'))) {
+    throw new GesteInvalide('forme', 'cible hors de ' + dossier.slice(0, -1));
   }
   if (typeof cible.empreinte !== 'string' || !EMPREINTE.test(cible.empreinte)) {
     throw new GesteInvalide('forme', 'empreinte absente : recharger l\'état');

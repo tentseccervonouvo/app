@@ -185,8 +185,8 @@ function correction(item, listes, carte) {
   selCat.addEventListener('change', majAction);
   majAction();
 
-  const motif = commun.saisie('text', '', { maxlength: '2000', placeholder: 'ce qui n\'allait pas (facultatif, pour la revue)', autocomplete: 'off' });
-  zone.appendChild(commun.champ('Motif', motif));
+  const motif = commun.saisie('text', '', { maxlength: '2000', placeholder: 'ce qui n\'allait pas (facultatif)', autocomplete: 'off' });
+  zone.appendChild(commun.champ('Motif, pour la revue', motif));
 
   const erreur = n('p', 'erreur');
   erreur.hidden = true;

@@ -13,10 +13,15 @@
 
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
-html, body { margin:0; height:100%; }
+/* `min-height` et non `height` : un corps limité à un écran laissait partir le bandeau collé en haut.
+   `scroll-padding-top` : ce qu'un bouton amène à l'écran s'arrête sous ce bandeau. */
+html { height:100%; scroll-padding-top:calc(112px + env(safe-area-inset-top)); }
+body { margin:0; min-height:100%; }
 body { background:var(--bg); color:var(--ink);
   font:16px/1.5 system-ui, Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  -webkit-font-smoothing:antialiased; overscroll-behavior-y:contain; }
+  -webkit-font-smoothing:antialiased; overscroll-behavior-y:contain;
+  /* Un mot trop long (adresse, chemin, titre collé) se coupe : il n'élargit jamais la page. */
+  overflow-wrap:anywhere; }
 
 /* En-tête et bandeau */
 #bandeau { position:sticky; top:0; z-index:5; background:var(--bg); padding-top:env(safe-area-inset-top); }
@@ -36,20 +41,29 @@ body.arret .pastille .pt { background:var(--danger); }
 #ecran { padding:12px 16px calc(var(--haut-barre) + 40px + env(safe-area-inset-bottom)); max-width:720px; margin:0 auto; }
 
 /* Contrôles : 48 dp au moins */
-button { font:inherit; min-height:48px; min-width:48px; padding:0 14px; border-radius:12px; cursor:pointer;
+button { font:inherit; min-height:48px; min-width:48px; padding:4px 14px; border-radius:12px; cursor:pointer;
   border:1px solid var(--line); background:var(--card); color:var(--ink); }
+button, a.bouton { overflow-wrap:break-word; }
 button.primary { background:var(--accent); border-color:var(--accent); color:var(--sur-accent); font-weight:600; }
 button.discret { background:transparent; }
 button.danger { color:var(--danger); border-color:var(--danger); background:transparent; }
+/* Un lien en forme de bouton : même taille, même allure. */
+a.bouton { display:inline-flex; align-items:center; justify-content:center; text-align:center; text-decoration:none;
+  min-height:48px; min-width:48px; padding:4px 14px; border-radius:12px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); }
+a.bouton.primary { background:var(--accent); border-color:var(--accent); color:var(--sur-accent); font-weight:600; }
 button:disabled { opacity:.45; cursor:default; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, select:focus-visible {
+button:focus-visible, a.bouton:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, select:focus-visible {
   outline:2px solid var(--accent); outline-offset:2px; }
 input[type=text], input[type=password], input[type=date], textarea, select {
   font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line);
   border-radius:12px; padding:0 12px; min-height:48px; width:100%; }
+/* Un choix plus long que son champ finit par « … » ; la liste ouverte le montre en entier. */
+select { text-overflow:ellipsis; }
 textarea { padding:10px 12px; min-height:6rem; resize:vertical; }
 textarea.long { min-height:10rem; }
 input.titre { font-weight:600; }
+input.titre + textarea { margin-top:8px; }
 label.champ { display:flex; flex-direction:column; gap:2px; margin:6px 0; font-size:13px; color:var(--muted); }
 label.champ > input, label.champ > select, label.champ > textarea { font-size:16px; color:var(--ink); }
 /* Déverrouillage : la phrase de passe, et l'empreinte à côté. */
@@ -57,7 +71,10 @@ label.champ > input, label.champ > select, label.champ > textarea { font-size:16
 .ligne-phrase label.champ { flex:1; margin:0; }
 .bouton-empreinte { flex:none; width:56px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--accent); }
 .icone { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
-.ligne-champs { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.ligne-champs { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+.ligne-champs select { padding:0 8px; }
+/* Petit téléphone : un champ par ligne, sinon un choix comme « non dimensionnée » se lit coupé. */
+@media (max-width:390px) { .ligne-champs { grid-template-columns:minmax(0, 1fr); gap:0; } }
 
 .muted { color:var(--muted); }
 .petit { font-size:13px; }
@@ -68,12 +85,14 @@ label.champ > input, label.champ > select, label.champ > textarea { font-size:16
 .sec .sous { text-transform:none; letter-spacing:0; font-weight:400; }
 .ia-tag { display:inline-block; font-size:12px; font-weight:600; color:var(--ia); background:var(--ia-doux);
   border-radius:6px; padding:0 6px; white-space:nowrap; letter-spacing:0; text-transform:none; }
-.tag { display:inline-block; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 6px; white-space:nowrap; }
+.tag { display:inline-block; max-width:100%; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 6px; }
 .tag.alerte { color:var(--alerte); border-color:var(--alerte); }
 .carte { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
 .gestes { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-.gestes button { flex:1; }
+/* Un bouton garde ses mots entiers : la rangée passe à la ligne avant d'en couper un. */
+.gestes button, .gestes a.bouton { flex:1; min-width:min-content; }
 .gestes .valider { flex:1.4; }
+.gestes + button { margin-top:8px; }
 .mac { display:flex; align-items:center; gap:8px; min-height:48px; padding:0 12px; border-radius:12px; margin-top:8px;
   border:1px dashed var(--muted); color:var(--muted); font-size:14px; }
 .consequence { font-size:14px; padding:8px 10px; border-left:3px solid var(--line); background:var(--doux);
@@ -101,10 +120,10 @@ details.pli > summary { min-height:48px; display:flex; align-items:center; curso
 @keyframes tour { to { transform:rotate(360deg); } }
 
 /* Aujourd'hui */
-.tuiles { display:grid; grid-template-columns:1fr; gap:8px; }
+.tuiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; }
 .tuile { text-align:left; padding:10px 12px; min-height:64px; border-radius:14px; }
 .tuile b { font-size:22px; display:block; line-height:1.1; }
-.journee .ligne { display:flex; gap:10px; align-items:center; min-height:40px; border-bottom:1px solid var(--line); font-size:15px; }
+.journee .ligne { display:flex; gap:10px; align-items:center; min-height:40px; padding:6px 0; border-bottom:1px solid var(--line); font-size:15px; }
 .journee .ligne:last-of-type { border-bottom:0; }
 .h { font-variant-numeric:tabular-nums; width:44px; color:var(--muted); flex:none; }
 .allure { font-size:11px; border-radius:5px; padding:0 5px; margin-left:auto; flex:none; }
@@ -137,13 +156,16 @@ details.col > summary .sous { margin-left:auto; text-transform:none; letter-spac
 .k .m { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
 .k .m .ech { color:var(--alerte); }
 .vide { font-size:13px; color:var(--muted); margin:0 0 10px; }
-/* Assigné d'une carte : deux boutons accolés. Le contour de focus passe à l'intérieur,
+/* Assigné d'une carte, onglets d'un écran : deux boutons accolés. Le contour de focus passe à l'intérieur,
    l'arrondi du groupe couperait un contour extérieur. */
 .seg { display:flex; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .seg button { flex:1; border:0; border-radius:0; }
 .seg button:focus-visible { outline-offset:-2px; }
 .seg button.on { background:var(--accent-doux); color:var(--accent); font-weight:600; }
 .seg button.on.ia-on { background:var(--ia-doux); color:var(--ia); }
+
+.seg.onglets { margin-bottom:10px; }
+.confier { margin-top:8px; padding:4px 12px 8px; border:1px solid var(--line); border-radius:12px; }
 
 /* Feuilles du bas */
 .voile { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:10; }
@@ -169,13 +191,14 @@ details.col > summary .sous { margin-left:auto; text-transform:none; letter-spac
 .liste-gestes .msg { display:block; font-size:13px; color:var(--muted); }
 .arret-file { border:1px solid var(--danger); border-radius:12px; padding:8px 10px; margin:8px 0; color:var(--danger); }
 
-/* Barre du bas, Capturer rond au centre (décidé le 2026-12-15). Les deux côtés ont la même
-   largeur : Tâches occupe seule le côté droit jusqu'à Agir, au lot 3.
+/* Barre du bas, Capturer rond au centre (décidé le 2026-12-15). Cinq places : deux
+   colonnes égales de chaque côté, qui ne s'élargissent pas avec leur texte.
    Aucun geste de balayage : uniquement des boutons. */
-nav.bas { position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid; grid-template-columns:1fr 1fr 76px 2fr;
+nav.bas { position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid; 
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 76px minmax(0,1fr) minmax(0,1fr);
   background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
   min-height:var(--haut-barre); }
-nav.bas button { border:0; border-radius:0; background:transparent; min-height:64px; display:flex; flex-direction:column;
+nav.bas button { border:0; border-radius:0; background:transparent; min-width:0; min-height:64px; padding:0 2px; display:flex; flex-direction:column;
   align-items:center; justify-content:center; gap:2px; font-size:12px; color:var(--muted); position:relative; }
 nav.bas button .ic { font-size:20px; line-height:1; }
 nav.bas button[aria-current="page"] { color:var(--accent); font-weight:600; }
@@ -191,6 +214,6 @@ nav.bas button.capturer, nav.bas button.capturer[aria-current="page"] { place-se
 .annonce { position:fixed; left:16px; right:16px; bottom:calc(var(--haut-barre) + 12px + env(safe-area-inset-bottom));
   z-index:20; display:none; flex-direction:column; gap:8px; max-width:688px; margin:0 auto; }
 .annonce.on { display:flex; }
-.ligne-annonce { background:var(--ink); color:var(--bg); border-radius:12px; padding:0 14px; min-height:48px;
+.ligne-annonce { background:var(--ink); color:var(--bg); border-radius:12px; padding:8px 14px; min-height:48px;
   display:flex; align-items:center; gap:12px; font-size:14px; box-shadow:var(--ombre); }
 .annonce button { margin-left:auto; background:transparent; border:0; color:var(--bg); font-weight:700; text-decoration:underline; flex:none; }

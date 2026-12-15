@@ -103,6 +103,15 @@ function cheminsConnus() {
   if (e.taches && Array.isArray(e.taches.colonnes)) {
     for (const col of e.taches.colonnes) if (col && Array.isArray(col.cartes)) col.cartes.forEach(ajouter);
   }
+  if (Array.isArray(e.sortie)) {
+    for (const x of e.sortie) {
+      if (!x) continue;
+      // La clé d'une proposition ou d'un résultat est le chemin de son fichier ; celle
+      // d'une approbation est un identifiant (contrat du lot 3, §5).
+      if (typeof x.cle === 'string' && /^(_outbox|_briefs)\//.test(x.cle)) s.add(x.cle);
+      ajouter(x.source);
+    }
+  }
   if (e.brief) ajouter(e.brief);
   if (e.journee && Array.isArray(e.journee.reunions)) e.journee.reunions.forEach(ajouter);
   return s;

@@ -164,10 +164,12 @@ function installation(conteneur, ctx, ressaisie) {
   conteneur.appendChild(n('p', 'aide', 'Les dates d\'expiration sont celles que tu as choisies sur GitHub ; elles servent seulement à te prévenir.'));
 
   conteneur.appendChild(n('div', 'sec', 'Phrase de passe'));
-  const p1 = secret(config.PHRASE_MIN + ' caractères au moins, pas que des chiffres');
+  const p1 = secret('ta phrase de passe');
   const p2 = secret('la même, une seconde fois');
   conteneur.appendChild(commun.champ('Phrase de passe', p1));
   conteneur.appendChild(commun.champ('Phrase de passe, une seconde fois', p2));
+  // Sous les champs et non dans le champ : l'indication y serait coupée sur un petit téléphone.
+  conteneur.appendChild(n('p', 'aide', config.PHRASE_MIN + ' caractères au moins, pas que des chiffres.'));
 
   const zoneErreurs = n('div', '');
   conteneur.appendChild(zoneErreurs);

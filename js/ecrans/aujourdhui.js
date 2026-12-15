@@ -1,8 +1,8 @@
 /*
  * Écran Aujourd'hui (L1-20 ; contrat §9.4).
  *
- * Ce qui attend dans Entrée, la journée telle que le vault la porte, le brief du jour.
- * Sortie n'existe pas avant le lot 3 : son compteur n'est pas affiché (§14, T18).
+ * Ce qui attend dans Entrée et dans Sortie, la journée telle que le vault la porte, le brief
+ * du jour ou son absence, et la dernière passe (contrat du lot 3, §6.3 ; L3-24, L3-25).
  * Le brief est rendu par markdown.rendre du noyau, jamais comme du HTML.
  */
 
@@ -70,10 +70,16 @@ function rendre() {
   // Ce qui attend
   const tuiles = n('div', 'tuiles');
   const nb = attenteEntree(etat);
-  const tuile = commun.bouton('', 'tuile', () => contexte.naviguer('inbox'));
+  const tuile = commun.bouton('', 'tuile', () => contexte.naviguer('inbox', { onglet: 'entree' }));
   tuile.appendChild(n('b', '', String(nb)));
   tuile.appendChild(n('span', '', 'Entrée à valider'));
   tuiles.appendChild(tuile);
+  if (commun.sortiePresente(etat)) {
+    const t = commun.bouton('', 'tuile', () => contexte.naviguer('inbox', { onglet: 'sortie' }));
+    t.appendChild(n('b', '', String(commun.attenteSortie(etat))));
+    t.appendChild(n('span', '', 'Sortie à valider'));
+    tuiles.appendChild(t);
+  }
   // Les textes reçus par le partage, tant qu'il en reste à reprendre.
   const nbPartages = typeof contexte.nbPartages === 'function' ? Number(contexte.nbPartages()) || 0 : 0;
   if (nbPartages) {
@@ -110,6 +116,13 @@ function rendre() {
     const corps = n('div', 'carte brief md');
     corps.appendChild(markdown.rendre(String(brief.corps || '')));
     hote.appendChild(corps);
+  }
+
+  // La dernière passe, si le Mac la dit, et le lien pour en lancer une.
+  const passe = commun.blocPasse(etat, jour);
+  if (passe) {
+    hote.appendChild(n('div', 'sec', 'Passes'));
+    hote.appendChild(passe);
   }
 
   const h = commun.heureLue(courant.lu_le);
