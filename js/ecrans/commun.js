@@ -24,6 +24,16 @@ export const COLONNE_ATTENTE = 'On Hold';
 // La colonne close, qui n'entre jamais dans « Expected today » (`taches.CLOSE`).
 export const COLONNE_FAITE = 'Done';
 
+// La colonne des actions de moins de 5 minutes et son sous-titre (contrat du lot 2, §1 et
+// §5). Elle se reconnaît à son slug, que le Mac écrit dans l'état.
+export const SLUG_EXPRESS = 'express';
+export const SOUS_TITRE_EXPRESS = 'moins de 5 min';
+
+// Les deux choix de l'assigné. Le téléphone dit « Moi » : aucun nom dans les fichiers publiés.
+export const CHOIX_MOI = 'Moi';
+export const CHOIX_IA = '✦ IA';
+export const PHRASE_AUCUNE_PASSE = 'Aucune passe ne lit encore ces cartes.';
+
 // Libellés des tailles, repris de `scripts/board_app/views/inbox.py` (TAILLES). Les
 // valeurs proposées viennent toujours de `listes.tailles` ; ce tableau ne fait que les
 // nommer comme le Mac.
@@ -42,6 +52,7 @@ export const LIBELLES_VERBE = Object.freeze({
   deplacer_carte: 'Déplacer',
   creer_action: 'Ajouter une action',
   modifier_carte: 'Modifier',
+  assigner: 'Assigner',
 });
 
 export const PHRASE_CYCLE = 'Appliqué au prochain cycle du Mac, et par lui seul.';
@@ -150,6 +161,8 @@ export function decrireGeste(geste, etat) {
       return 'Ajouter l\'action ' + guillemets(p.titre || '');
     case 'modifier_carte':
       return 'Modifier ' + nomCarte();
+    case 'assigner':
+      return p.ia ? 'Confier ' + nomCarte() + ' à l\'IA' : 'Reprendre ' + nomCarte();
     default:
       return String(geste.verbe || 'geste');
   }
@@ -227,7 +240,22 @@ export function nomCourtGeste(geste) {
   if (!geste) return '';
   const p = geste.parametres || {};
   const verbe = LIBELLES_VERBE[geste.verbe] || String(geste.verbe || 'geste');
+  if (geste.verbe === 'assigner') return p.ia ? 'Confier à l\'IA' : 'Reprendre';
   return geste.verbe === 'deplacer_carte' && p.colonne ? verbe + ' vers ' + p.colonne : verbe;
+}
+
+/*
+ * L'assigné demandé en dernier pour une carte, tant que le Mac ne l'a pas appliqué :
+ * true, false, ou null si aucun geste `assigner` n'attend. Le plus récent se lit sur
+ * `cree_le`, l'ordre du Mac : deux identifiants de la même seconde ne disent pas lequel suit.
+ */
+export function assigneEnAttente(entrees, cle) {
+  let dernier = null;
+  for (const e of gestesPour(entrees, 'carte', cle)) {
+    if (e.geste.verbe !== 'assigner' || (e.etat !== 'en_file' && e.etat !== 'envoye')) continue;
+    if (!dernier || String(e.geste.cree_le || '') >= String(dernier.cree_le || '')) dernier = e.geste;
+  }
+  return dernier ? dernier.parametres.ia === true : null;
 }
 
 /* Le texte du badge d'un geste précédé de son nom court : « Déplacer vers Focus · envoyé … ». */
@@ -296,6 +324,16 @@ export function textesVerrouille({ coffre, luLe, maintenant } = {}) {
 /* Vrai quand le coffre doit se refermer : aucune interaction depuis `delai` ms. */
 export function inactif(derniere, maintenant, delai) {
   return typeof derniere === 'number' && maintenant - derniere >= delai;
+}
+
+/*
+ * L'app demande l'empreinte d'elle-même à l'ouverture et au retour au premier plan, sauf
+ * dans la minute qui suit une demande : la fenêtre d'Android masque l'app puis la rend, et
+ * un refus la rouvrirait sans fin. Copier sa phrase dans une autre app tient dans ce délai.
+ */
+export const REPOS_EMPREINTE_MS = 60000;
+export function empreinteAProposer(finDerniere, maintenant) {
+  return typeof finDerniere !== 'number' || maintenant - finDerniere >= REPOS_EMPREINTE_MS;
 }
 
 /* Une erreur du noyau levée coffre fermé (coffre.CoffreFerme, code `coffre_ferme`). */
@@ -475,7 +513,15 @@ export function noeudsBadges(entrees, nature, cle) {
 }
 
 export function etiquetteIA() {
-  return n('span', 'ia-tag', '✦ IA');
+  return n('span', 'ia-tag', CHOIX_IA);
+}
+
+/* La marque d'une carte confiée à l'IA, avec son nom accessible (contrat du lot 2, §5). */
+export function marqueConfiee() {
+  const m = etiquetteIA();
+  m.setAttribute('role', 'img');
+  m.setAttribute('aria-label', 'confiée à l\'IA');
+  return m;
 }
 
 /*

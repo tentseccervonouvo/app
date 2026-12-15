@@ -1,5 +1,6 @@
 /*
- * Le geste, version 1 (contrat du lot 1, §2 et §9.3).
+ * Le geste, version 1 (contrat du lot 1, §2 et §9.3 ; verbe `assigner` et colonnes du
+ * lot 2 : contrat du lot 2, §1, §3 et §6).
  *
  * Le téléphone contrôle pour aider l'utilisateur ; l'applicateur du Mac contrôle pour
  * de bon, contre la même liste fermée. PARAMETRES est la recopie de §2.5 pour
@@ -16,6 +17,7 @@ export const FORME_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
 
 export const VERBES_ACTIFS = Object.freeze([
   'capturer', 'valider_classement', 'ecarter', 'deplacer_carte', 'creer_action', 'modifier_carte',
+  'assigner',
 ]);
 
 // Valeurs reprises du code du Mac, citées par §2.5 :
@@ -23,9 +25,11 @@ export const VERBES_ACTIFS = Object.freeze([
 // arbitrage.TAILLES (scripts/arbitrage.py), kanban_add.COLUMNS (scripts/kanban_add.py).
 const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'capture']);
 const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
-const CATEGORIES = Object.freeze(['backlog', 'delegue', 'p1', 'quick', 'waiting']);
+// 2026-12-15, lot 2 : `express` est la colonne des actions de moins de 5 minutes, `courte`
+// celle de « Tâche courte », l'ancienne « Quick ».
+const CATEGORIES = Object.freeze(['backlog', 'courte', 'delegue', 'express', 'p1', 'waiting']);
 const TAILLES = Object.freeze(['s', 'm', 'l', 'xl']);
-const COLONNES = Object.freeze(['Inbox', 'Quick', 'On Hold', 'Focus', 'Déléguer', 'Backlog', 'Done']);
+const COLONNES = Object.freeze(['Inbox', 'Express', 'Tâche courte', 'On Hold', 'Focus', 'Déléguer', 'Backlog', 'Done']);
 
 // Le contrat (§2.5) ne fixe ni liste ni limite pour `sous_dossier` : ses valeurs
 // viennent de listes.rattachements de l'état. Borne proposée, contrôlée ici pour
@@ -80,6 +84,11 @@ export const PARAMETRES = Object.freeze({
     echeance: P('date', false, { vide: true }),
     attend: P('texte', false, { limite: LIMITES.attend, vide: true }),
   }),
+  // Un booléen, obligatoire : `true` confie la carte à l'IA, `false` la reprend. Le geste
+  // ne nomme personne, ce fichier non plus (contrat du lot 2, §3).
+  assigner: Object.freeze({
+    ia: P('booleen', true),
+  }),
 });
 
 // Nature de la cible par verbe (§2.4) ; null pour un verbe qui crée.
@@ -90,6 +99,7 @@ export const NATURE_CIBLE = Object.freeze({
   deplacer_carte: 'carte',
   creer_action: null,
   modifier_carte: 'carte',
+  assigner: 'carte',
 });
 
 // Caractères de contrôle (hors saut de ligne et tabulation), et caractères de

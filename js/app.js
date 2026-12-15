@@ -23,12 +23,12 @@ import * as reglages from './ecrans/reglages.js';
 
 // Les écrans, par fragment d'adresse (§9.4). Agir n'existe pas au lot 1 (L1-19).
 const ECRANS = {
-  aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui', fab: true },
-  inbox: { module: entree, titre: 'Inbox', fab: true },
-  taches: { module: taches, titre: 'Tâches', fab: true },
-  capture: { module: capture, titre: 'Capturer', fab: false },
-  'texte-recu': { module: texteRecu, titre: 'Texte reçu', fab: false },
-  reglages: { module: reglages, titre: 'Réglages', fab: false },
+  aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui' },
+  inbox: { module: entree, titre: 'Inbox' },
+  taches: { module: taches, titre: 'Tâches' },
+  capture: { module: capture, titre: 'Capturer' },
+  'texte-recu': { module: texteRecu, titre: 'Texte reçu' },
+  reglages: { module: reglages, titre: 'Réglages' },
 };
 const DEFAUT = 'aujourdhui';
 
@@ -45,6 +45,8 @@ const vie = {
   retour: null,          // l'écran demandé avant d'aller déverrouiller
   nbPartages: 0,         // partages reçus pas encore repris
   derniereAction: Date.now(),
+  empreinte: null,       // la demande d'empreinte en cours, une seule à la fois
+  empreinteFinie: null,  // l'heure où la dernière s'est terminée
   branche: false,
   feuilleOuverte: false,
   erreur: null,
@@ -68,6 +70,7 @@ const ctx = {
   nbPartages: () => vie.nbPartages,
   majPartages: () => majPartages(),
   apresDeverrouillage: () => apresDeverrouillage(),
+  demanderEmpreinte: () => demanderEmpreinte(),
   params: () => vie.params,
   ouvrirFeuille,
   fermerFeuille,
@@ -107,6 +110,8 @@ function naviguer(nom, params) {
   if (cible === 'reglages' && vie.nom && vie.nom !== 'reglages' && !coffre.estOuvert()) vie.retour = vie.nom;
   if (location.hash === '#' + cible) afficher();
   else location.hash = '#' + cible;
+  // « Déverrouiller », touché sur un autre écran, demande l'empreinte aussitôt.
+  if (cible === 'reglages' && vie.nom !== 'reglages' && vie.coffre === 'verrouille') demanderEmpreinte();
 }
 
 async function afficher() {
@@ -129,7 +134,6 @@ async function afficher() {
     if (b.dataset.aller === nom) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
-  $('capturer').hidden = !def.fab;
   window.scrollTo(0, 0);
   majPartages();
   try {
@@ -163,7 +167,52 @@ async function apresDeverrouillage() {
   await majPartages();
   const nom = commun.ecranApresDeverrouillage(vie.retour, vie.nbPartages, Object.keys(ECRANS));
   vie.retour = null;
-  naviguer(nom);
+  vie.params = null;
+  // L'écran prend la place du déverrouillage : le bouton retour n'y ramène pas.
+  history.replaceState(null, '', location.pathname + '#' + nom);
+  await afficher();
+}
+
+/* ------------------------------ Empreinte d'office ------------------------------ */
+
+/* Rend true si l'empreinte a ouvert le coffre. Un second appel rejoint la demande en cours. */
+function demanderEmpreinte() {
+  if (!vie.empreinte) {
+    vie.empreinte = (async () => {
+      let ok = false;
+      try { ok = await coffre.ouvrirParEmpreinte(); } catch (err) { ok = false; }
+      vie.empreinteFinie = Date.now();
+      vie.empreinte = null;
+      if (ok) await apresDeverrouillage();
+      else prevenirEcran('surEmpreinteRefusee');
+      return ok;
+    })();
+  }
+  return vie.empreinte;
+}
+
+/* Chrome refuse WebAuthn à une page qui n'a pas encore le focus, au lancement par exemple. */
+function attendreFocus() {
+  if (document.hasFocus()) return Promise.resolve();
+  return new Promise((suite) => {
+    const fin = () => {
+      window.removeEventListener('focus', fin);
+      clearTimeout(limite);
+      suite();
+    };
+    const limite = setTimeout(fin, 1500);
+    window.addEventListener('focus', fin);
+  });
+}
+
+/* À l'ouverture de l'app et à son retour au premier plan, coffre verrouillé. */
+async function proposerEmpreinte() {
+  if (vie.coffre !== 'verrouille' || vie.empreinte) return;
+  if (!commun.empreinteAProposer(vie.empreinteFinie, Date.now())) return;
+  await attendreFocus();
+  if (vie.coffre !== 'verrouille' || document.visibilityState === 'hidden') return;
+  if (vie.nom === 'reglages') demanderEmpreinte();
+  else naviguer('reglages');
 }
 
 /* ------------------------------ Feuille État ------------------------------ */
@@ -338,9 +387,12 @@ function marquerActivite() {
 function evenements() {
   window.addEventListener('hashchange', afficher);
   for (const b of $('barre').querySelectorAll('[data-aller]')) {
-    b.addEventListener('click', () => naviguer(b.dataset.aller));
+    b.addEventListener('click', () => {
+      // Capturer, touché pendant une capture, garde la saisie en cours à l'écran.
+      if (b.dataset.aller === 'capture' && vie.nom === 'capture') return;
+      naviguer(b.dataset.aller);
+    });
   }
-  $('capturer').addEventListener('click', () => naviguer('capture'));
   $('pastille').addEventListener('click', ouvrirFeuille);
   $('voile').addEventListener('click', fermerFeuille);
   document.addEventListener('keydown', (ev) => {
@@ -365,8 +417,9 @@ function evenements() {
   setInterval(verifierInactivite, 30000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') return;
-    if (verifierInactivite()) return; // coffre.surChangement remonte l'écran
+    verifierInactivite(); // s'il referme, coffre.surChangement remonte l'écran
     if (coffre.estOuvert()) chargerEtat(true);
+    else proposerEmpreinte();
   });
 }
 
@@ -395,6 +448,10 @@ async function demarrer() {
 
   if (vie.coffre === 'vide' && !recu) {
     history.replaceState(null, '', location.pathname + '#reglages');
+  } else if (vie.coffre === 'verrouille') {
+    // Le déverrouillage d'abord ; l'écran demandé, ou le texte reçu, vient ensuite.
+    vie.retour = nomCourant();
+    history.replaceState(null, '', location.pathname + '#reglages');
   } else if (!location.hash) {
     history.replaceState(null, '', location.pathname + '#' + DEFAUT);
   }
@@ -408,6 +465,8 @@ async function demarrer() {
   if (vie.coffre === 'ouvert') {
     brancherFile();
     file.envoyer('ouverture').catch(() => {});
+  } else {
+    await proposerEmpreinte();
   }
 }
 

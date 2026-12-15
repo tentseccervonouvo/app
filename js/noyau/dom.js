@@ -12,6 +12,11 @@ export function el(tag, classe, texte) {
   return n;
 }
 
+/* Copie d'une icône écrite dans index.html, dans un `template` qui porte cet identifiant. */
+export function icone(id) {
+  return document.getElementById(id).content.cloneNode(true);
+}
+
 export function vider(noeud) {
   while (noeud.firstChild) noeud.removeChild(noeud.firstChild);
 }

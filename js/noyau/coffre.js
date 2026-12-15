@@ -217,8 +217,8 @@ export async function proposerEmpreinte() {
     const selPrf = alea(32);
     const cred = await navigator.credentials.create({
       publicKey: {
-        rp: { name: 'Coquille' },
-        user: { id: alea(16), name: 'coquille', displayName: 'Coquille' },
+        rp: { name: '2Crvo' },
+        user: { id: alea(16), name: '2Crvo', displayName: '2Crvo' },
         challenge: alea(32),
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -264,11 +264,18 @@ export async function ouvrirParPin(pin) {
   return true;
 }
 
-export async function ouvrirParEmpreinte() {
+/* Vrai si l'empreinte a été activée sur ce téléphone et peut être demandée. */
+export async function empreinteActive() {
   const fiche = await stockage.lire('coffre', 'jetons');
   const passkey = await stockage.lire('coffre', 'passkey');
-  if (!fiche || !passkey || !fiche.envPrf) return false;
-  if (typeof window === 'undefined' || !window.PublicKeyCredential || !navigator.credentials) return false;
+  return !!(fiche && passkey && fiche.envPrf
+    && typeof window !== 'undefined' && window.PublicKeyCredential && navigator.credentials);
+}
+
+export async function ouvrirParEmpreinte() {
+  if (!(await empreinteActive())) return false;
+  const fiche = await stockage.lire('coffre', 'jetons');
+  const passkey = await stockage.lire('coffre', 'passkey');
   try {
     const sortie = await sortiePrf(passkey.credId, passkey.selPrf);
     if (!sortie) return false;

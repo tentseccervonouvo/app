@@ -4,7 +4,7 @@
  * Installation : propriétaire et nom du vault et du dépôt des gestes, jetons A et B, phrase
  * de passe deux fois, dates d'expiration notées à la saisie, puis proposition de l'empreinte. Aucun
  * nom de dépôt n'est écrit dans le code : tout est saisi ici et chiffré par le coffre.
- * Déverrouillage : l'empreinte, puis la phrase de passe. Les champs sont vidés dès qu'ils ont servi.
+ * Déverrouillage : l'empreinte, demandée d'office, puis la phrase de passe. Les champs sont vidés dès qu'ils ont servi.
  * Coffre ouvert : « Ressaisir les jetons » passe par coffre.installer() sans rien vider
  * (état, brouillon, gestes en file et empreinte gardés) ; « Oublier les jetons » est la
  * remise à zéro de coffre.oublier(), proposée coffre ouvert seulement, après avoir dit
@@ -12,6 +12,7 @@
  */
 
 import * as config from '../noyau/config.js';
+import { icone } from '../noyau/dom.js';
 import * as stockage from '../noyau/stockage.js';
 import * as commun from './commun.js';
 
@@ -87,6 +88,7 @@ export function texteOubli(nbEnFile) {
 
 let hote = null;
 let contexte = null;
+let champPhrase = null; // le champ de l'écran de déverrouillage affiché
 
 function secret(placeholder) {
   return commun.saisie('password', '', {
@@ -234,21 +236,30 @@ async function suite(ctx) {
   else ctx.naviguer('aujourdhui');
 }
 
-function deverrouillage(conteneur, ctx) {
-  conteneur.appendChild(n('p', 'aide', 'L\'app est verrouillée : rien du vault ne s\'affiche et rien ne part. Déverrouille par l\'empreinte, ou par la phrase de passe.'));
+/*
+ * L'app demande l'empreinte elle-même en arrivant ici (app.js, demanderEmpreinte). Refusée,
+ * il reste cet écran : la phrase de passe et, à côté, un bouton pour relancer l'empreinte,
+ * présent seulement si elle a été activée sur ce téléphone.
+ */
+function deverrouillage(conteneur, ctx, empreinte) {
+  conteneur.appendChild(n('p', 'aide', 'L\'app est verrouillée : rien du vault ne s\'affiche et rien ne part.'));
   const zone = n('div', '');
-  const g = n('div', 'gestes');
-  g.appendChild(commun.bouton('Empreinte', 'primary', async () => {
-    let ok = false;
-    try { ok = await ctx.coffre.ouvrirParEmpreinte(); } catch (err) { ok = false; }
-    if (ok) await suite(ctx);
-    else erreurs(zone, ['Empreinte indisponible ou refusée : utilise la phrase de passe.']);
-  }));
-  conteneur.appendChild(g);
   const pin = secret('phrase de passe');
-  conteneur.appendChild(commun.champ('Phrase de passe', pin));
+  champPhrase = pin;
+  const ligne = n('div', 'ligne-phrase');
+  ligne.appendChild(commun.champ('Phrase de passe', pin));
+  if (empreinte) {
+    const b = commun.bouton('', 'bouton-empreinte', async () => {
+      erreurs(zone, []);
+      if (!(await ctx.demanderEmpreinte())) erreurs(zone, ['Empreinte refusée ou annulée : utilise la phrase de passe.']);
+    });
+    b.setAttribute('aria-label', 'Déverrouiller par l\'empreinte');
+    b.appendChild(icone('icone-empreinte'));
+    ligne.appendChild(b);
+  }
+  conteneur.appendChild(ligne);
   const g2 = n('div', 'gestes');
-  const ouvrir = commun.bouton('Déverrouiller', '', async () => {
+  const ouvrir = commun.bouton('Déverrouiller', 'primary', async () => {
     const valeur = pin.value;
     pin.value = '';
     let ok = false;
@@ -378,15 +389,25 @@ export async function monter(conteneur, ctx) {
   contexte = ctx;
   let etat = 'vide';
   try { etat = await ctx.coffre.etat(); } catch (err) { etat = 'vide'; }
+  let empreinte = false;
+  if (etat === 'verrouille') {
+    try { empreinte = await ctx.coffre.empreinteActive(); } catch (err) { empreinte = false; }
+  }
   if (hote !== conteneur) return;
   if (etat === 'vide') installation(conteneur, ctx);
-  else if (etat === 'verrouille') deverrouillage(conteneur, ctx);
+  else if (etat === 'verrouille') deverrouillage(conteneur, ctx, empreinte);
   else await reglages(conteneur, ctx);
 }
 
 export function demonter() {
   hote = null;
   contexte = null;
+  champPhrase = null;
+}
+
+/* L'empreinte demandée par l'app n'a pas ouvert : la phrase de passe prend la main. */
+export function surEmpreinteRefusee() {
+  if (champPhrase) champPhrase.focus();
 }
 
 // L'écran suit lui-même le coffre qu'il modifie : un changement venu d'ailleurs (verrou

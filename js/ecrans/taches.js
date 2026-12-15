@@ -1,5 +1,5 @@
 /*
- * Écran Tâches (L1-23, L1-17 ; contrat §9.4).
+ * Écran Tâches (L1-23, L1-17 ; contrat §9.4 ; lot 2 : L2-02, L2-04, L2-05).
  *
  * Les colonnes dans l'ordre du Mac (`taches.ordre`), précédées de « Expected today » en
  * miroir, calculé sur la date du téléphone comme `taches._du_jour` : échéance aujourd'hui
@@ -25,10 +25,10 @@ function rangs(ordre) {
 }
 
 /*
- * Les sections de l'écran : [{nom, miroir, cartes}]. La première est la colonne du jour,
+ * Les sections de l'écran : [{nom, miroir, sous, cartes}]. La première est la colonne du jour,
  * les suivantes les colonnes de l'état triées par `taches.ordre` (une colonne absente de
  * l'ordre vient après, dans l'ordre du fichier). Chaque carte reçoit `colonne`, et dans le
- * miroir `tard` (échéance passée).
+ * miroir `tard` (échéance passée). `sous` est le sous-titre de la section, '' sans.
  */
 export function grouper(etat, jour) {
   const t = etat && etat.taches;
@@ -54,10 +54,10 @@ export function grouper(etat, jour) {
   });
 
   const triees = colonnes.map((c, i) => ({ c, i })).sort((a, b) => (pos(a.c.nom) - pos(b.c.nom)) || (a.i - b.i));
-  const sections = [{ nom: t.colonne_du_jour || NOM_DU_JOUR, miroir: true, cartes: miroir }];
+  const sections = [{ nom: t.colonne_du_jour || NOM_DU_JOUR, miroir: true, sous: 'miroir', cartes: miroir }];
   for (const { c } of triees) {
     sections.push({
-      nom: c.nom, miroir: false,
+      nom: c.nom, miroir: false, sous: c.slug === commun.SLUG_EXPRESS ? commun.SOUS_TITRE_EXPRESS : '',
       cartes: (c.cartes || []).map((k) => Object.assign({}, k, { colonne: c.nom })),
     });
   }
@@ -81,6 +81,11 @@ export function colonnesCible(etat, carte) {
 /* Une carte porte un geste si elle a un identifiant de note et une empreinte (§2.4). */
 export function cartePilotable(carte) {
   return !!(carte && carte.id && carte.empreinte);
+}
+
+/* Une carte confiée à l'IA ; un état sans le champ `ia` vaut « non » (contrat du lot 2, §4). */
+export function carteConfiee(carte) {
+  return !!carte && carte.ia === true;
 }
 
 /*
@@ -175,6 +180,8 @@ function meta(carte, miroir, jour) {
     m.appendChild(n('span', tard ? 'ech' : '', (tard ? 'échue · ' : 'échéance ') + carte.echeance));
   }
   if (carte.attend) m.appendChild(n('span', '', 'attend : ' + carte.attend));
+  // La marque dit l'état lu ; ce qui est demandé et pas encore appliqué se lit au badge.
+  if (carteConfiee(carte)) m.appendChild(commun.marqueConfiee());
   for (const e of commun.gestesPour(entreesCourantes, 'carte', carte.id)) m.appendChild(n('span', '', commun.texteBadgeGeste(e)));
   return m;
 }
@@ -185,6 +192,56 @@ function ligneInfo(corps, libelle, valeur) {
   p.appendChild(n('span', 'muted', libelle + ' : '));
   p.appendChild(n('span', '', valeur));
   corps.appendChild(p);
+}
+
+/*
+ * Confie la carte à l'IA (`ia` vrai) ou la reprend. La file est relue au moment du geste :
+ * une demande annulée pendant que la fiche est ouverte ne compte plus. Redemander ce qui
+ * est déjà lu, ou déjà en attente du Mac, n'ajoute pas de geste.
+ */
+async function assigner(carte, ia) {
+  const ctx = contexte;
+  let entrees = [];
+  try {
+    entrees = (await ctx.file.entrees()) || [];
+  } catch (err) {
+    entrees = entreesCourantes;
+  }
+  if (contexte !== ctx) return;
+  const attendu = commun.assigneEnAttente(entrees, carte.id);
+  if (attendu === ia) {
+    ctx.annoncer('Déjà demandé : en attente du Mac.');
+    return;
+  }
+  if (attendu === null && carteConfiee(carte) === ia) {
+    ctx.annoncer(ia ? 'Carte déjà confiée à l\'IA.' : 'Carte déjà à toi.');
+    return;
+  }
+  const texte = ia ? 'Confié « ' + carte.titre + ' » à l\'IA' : 'Repris « ' + carte.titre + ' »';
+  if (await mettreEnFile('assigner', { ia: ia }, cibleDe(carte), texte)) fermerFeuille();
+}
+
+/* Le réglage de l'assigné : « Moi » ou « ✦ IA ». Le choix marqué est celui de l'état lu. */
+function reglageAssigne(corps, carte) {
+  corps.appendChild(n('div', 'sec', 'Assigné'));
+  const seg = n('div', 'seg');
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Assigné');
+  const confiee = carteConfiee(carte);
+  const moi = commun.bouton(commun.CHOIX_MOI, confiee ? '' : 'on', () => assigner(carte, false));
+  moi.setAttribute('aria-pressed', String(!confiee));
+  const ia = commun.bouton(commun.CHOIX_IA, confiee ? 'on ia-on' : '', () => assigner(carte, true));
+  ia.setAttribute('aria-pressed', String(confiee));
+  seg.appendChild(moi);
+  seg.appendChild(ia);
+  corps.appendChild(seg);
+  if (carte.colonne === commun.COLONNE_FAITE) {
+    // Le Mac refuse de confier une carte faite (contrat du lot 2, §3) ; la reprendre reste permis.
+    ia.disabled = true;
+    corps.appendChild(n('p', 'aide', 'Une carte de ' + commun.COLONNE_FAITE + ' ne se confie pas à l\'IA.'));
+  } else {
+    corps.appendChild(n('p', 'aide', commun.PHRASE_AUCUNE_PASSE));
+  }
 }
 
 function ouvrirFiche(carte, etat) {
@@ -205,6 +262,8 @@ function ouvrirFiche(carte, etat) {
   if (verrouille) {
     corps.appendChild(n('p', 'aide', 'Déverrouille l\'app pour agir sur cette carte.'));
   } else {
+    reglageAssigne(corps, carte);
+
     // Déplacer vers
     corps.appendChild(n('div', 'sec', 'Déplacer vers'));
     const chips = n('div', 'chips');
@@ -393,7 +452,7 @@ async function rendre() {
       else ouvertes.delete(s.nom);
     });
     const sommaire = n('summary', '', s.nom + ' · ' + s.cartes.length);
-    if (s.miroir) sommaire.appendChild(n('span', 'sous', 'miroir'));
+    if (s.sous) sommaire.appendChild(n('span', 'sous', s.sous));
     d.appendChild(sommaire);
     if (!s.cartes.length) d.appendChild(n('p', 'vide', 'Aucune carte.'));
     for (const carte of s.cartes) {
