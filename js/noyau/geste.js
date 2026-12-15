@@ -1,0 +1,269 @@
+/*
+ * Le geste, version 1 (contrat du lot 1, §2 et §9.3).
+ *
+ * Le téléphone contrôle pour aider l'utilisateur ; l'applicateur du Mac contrôle pour
+ * de bon, contre la même liste fermée. PARAMETRES est la recopie de §2.5 pour
+ * le canal `pwa` : les paramètres réservés au Mac (`corps` de modifier_carte,
+ * `debut` et `fin` de valider_classement) n'y figurent pas, et la réunion
+ * n'est pas un type de classement admis depuis le téléphone (L1-03).
+ */
+
+import { DOSSIER_GESTES, LIMITES } from './config.js';
+
+export const VERSION_GESTE = 1;
+export const TAILLE_MAX_OCTETS = 1048576;
+export const FORME_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+
+export const VERBES_ACTIFS = Object.freeze([
+  'capturer', 'valider_classement', 'ecarter', 'deplacer_carte', 'creer_action', 'modifier_carte',
+]);
+
+// Valeurs reprises du code du Mac, citées par §2.5 :
+// CAPTURE_TYPES et BUTTONS (scripts/board_app/__init__.py), arbitrage.CATEGORIES,
+// arbitrage.TAILLES (scripts/arbitrage.py), kanban_add.COLUMNS (scripts/kanban_add.py).
+const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'capture']);
+const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
+const CATEGORIES = Object.freeze(['backlog', 'delegue', 'p1', 'quick', 'waiting']);
+const TAILLES = Object.freeze(['s', 'm', 'l', 'xl']);
+const COLONNES = Object.freeze(['Inbox', 'Quick', 'On Hold', 'Focus', 'Déléguer', 'Backlog', 'Done']);
+
+// Le contrat (§2.5) ne fixe ni liste ni limite pour `sous_dossier` : ses valeurs
+// viennent de listes.rattachements de l'état. Borne proposée, contrôlée ici pour
+// aider ; le Mac reste seul juge du chemin.
+const LIMITE_SOUS_DOSSIER = 120;
+
+/*
+ * type : 'choix' (valeurs), 'texte', 'chemin' (relatif, sans « .. », sans « / » en
+ * tête, sans « \\ »), 'date', 'rattachement', 'booleen'.
+ * limite : en caractères (points de code, comme len() en Python).
+ * nonVide : une chaîne faite de blancs est refusée.
+ * vide : la chaîne vide est admise et veut dire « retire » (modifier_carte).
+ */
+const P = (type, obligatoire, extra) => Object.freeze(Object.assign({ type: type, obligatoire: obligatoire, limite: null }, extra || {}));
+
+export const PARAMETRES = Object.freeze({
+  capturer: Object.freeze({
+    type: P('choix', true, { valeurs: TYPES_CAPTURE }),
+    titre: P('texte', true, { limite: LIMITES.titre, nonVide: true }),
+    corps: P('texte', false, { limite: LIMITES.corps }),
+  }),
+  valider_classement: Object.freeze({
+    type: P('choix', true, { valeurs: TYPES_CLASSEMENT_PWA }),
+    titre: P('texte', false, { limite: LIMITES.titre }),
+    rattachement: P('rattachement', false),
+    aucun: P('booleen', false),
+    sous_dossier: P('chemin', false, { limite: LIMITE_SOUS_DOSSIER }),
+    categorie: P('choix', false, { valeurs: CATEGORIES }),
+    echeance: P('date', false),
+    taille: P('choix', false, { valeurs: TAILLES }),
+    attend: P('texte', false, { limite: LIMITES.attend }),
+    motif: P('texte', false, { limite: LIMITES.motif }),
+  }),
+  ecarter: Object.freeze({
+    motif: P('texte', false, { limite: LIMITES.motif }),
+  }),
+  deplacer_carte: Object.freeze({
+    colonne: P('choix', true, { valeurs: COLONNES }),
+  }),
+  creer_action: Object.freeze({
+    titre: P('texte', true, { limite: LIMITES.titre, nonVide: true }),
+    corps: P('texte', false, { limite: LIMITES.corps }),
+    rattachement: P('rattachement', false),
+    sous_dossier: P('chemin', false, { limite: LIMITE_SOUS_DOSSIER }),
+    categorie: P('choix', false, { valeurs: CATEGORIES }),
+    echeance: P('date', false),
+    taille: P('choix', false, { valeurs: TAILLES }),
+    attend: P('texte', false, { limite: LIMITES.attend }),
+  }),
+  modifier_carte: Object.freeze({
+    titre: P('texte', false, { limite: LIMITES.titre, nonVide: true }),
+    echeance: P('date', false, { vide: true }),
+    attend: P('texte', false, { limite: LIMITES.attend, vide: true }),
+  }),
+});
+
+// Nature de la cible par verbe (§2.4) ; null pour un verbe qui crée.
+export const NATURE_CIBLE = Object.freeze({
+  capturer: null,
+  valider_classement: 'entree',
+  ecarter: 'entree',
+  deplacer_carte: 'carte',
+  creer_action: null,
+  modifier_carte: 'carte',
+});
+
+// Caractères de contrôle (hors saut de ligne et tabulation), et caractères de
+// direction U+202A à U+202E et U+2066 à U+2069, que l'applicateur refuse aussi :
+// un texte qui en porte s'affiche autrement qu'il ne s'écrit.
+const CONTROLE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RATTACHEMENT = /^(project|area|resource):[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const EMPREINTE = /^[0-9a-f]{16}$/;
+
+export class GesteInvalide extends Error {
+  constructor(code, message, parametre) {
+    super(message);
+    this.name = 'GesteInvalide';
+    this.code = code;
+    this.parametre = parametre || null;
+  }
+}
+
+function longueur(s) { return [...s].length; }
+
+function dateValide(s) {
+  const m = DATE.exec(s);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+}
+
+function refus(nom) { return new GesteInvalide('parametres', 'paramètre refusé : ' + nom, nom); }
+
+function verifierValeur(nom, regle, v) {
+  if (regle.type === 'booleen') {
+    if (typeof v !== 'boolean') throw refus(nom);
+    return;
+  }
+  if (typeof v !== 'string') throw refus(nom);
+  if (CONTROLE.test(v)) throw refus(nom);
+  if (v === '' && regle.vide) return;
+  switch (regle.type) {
+    case 'choix':
+      if (!regle.valeurs.includes(v)) throw refus(nom);
+      return;
+    case 'date':
+      if (!dateValide(v)) throw refus(nom);
+      return;
+    case 'rattachement':
+      if (!RATTACHEMENT.test(v)) throw refus(nom);
+      return;
+    case 'chemin':
+      if (v.includes('..') || v.startsWith('/') || v.includes('\\')) throw refus(nom);
+      if (regle.limite !== null && longueur(v) > regle.limite) throw refus(nom);
+      return;
+    case 'texte':
+      if (regle.nonVide && !v.trim()) throw refus(nom);
+      if (regle.limite !== null && longueur(v) > regle.limite) throw refus(nom);
+      return;
+    default:
+      throw refus(nom);
+  }
+}
+
+/*
+ * Paramètres contrôlés, dans l'ordre de PARAMETRES. undefined et null valent
+ * « absent », y compris pour un nom hors de la liste du verbe : il n'est pas émis.
+ */
+function parametresPropres(verbe, parametres) {
+  const regles = PARAMETRES[verbe];
+  const source = parametres || {};
+  if (typeof source !== 'object' || Array.isArray(source)) throw new GesteInvalide('forme', 'paramètres mal formés');
+  for (const nom of Object.keys(source)) {
+    const absent = source[nom] === undefined || source[nom] === null;
+    if (!absent && !Object.prototype.hasOwnProperty.call(regles, nom)) throw refus(nom);
+  }
+  const propres = {};
+  for (const nom of Object.keys(regles)) {
+    const v = Object.prototype.hasOwnProperty.call(source, nom) ? source[nom] : undefined;
+    if (v === undefined || v === null) {
+      if (regles[nom].obligatoire) throw refus(nom);
+      continue;
+    }
+    verifierValeur(nom, regles[nom], v);
+    propres[nom] = v;
+  }
+  if (verbe === 'modifier_carte' && !Object.keys(propres).length) {
+    throw new GesteInvalide('parametres', 'aucune modification demandée');
+  }
+  return propres;
+}
+
+function ciblePropre(verbe, cible) {
+  const nature = NATURE_CIBLE[verbe];
+  if (nature === null) {
+    if (cible !== null && cible !== undefined) throw new GesteInvalide('forme', 'ce verbe ne prend pas de cible');
+    return null;
+  }
+  if (!cible || typeof cible !== 'object') throw new GesteInvalide('forme', 'cible manquante');
+  const cles = Object.keys(cible).sort().join(',');
+  if (cles !== 'cle,empreinte,nature') throw new GesteInvalide('forme', 'cible mal formée');
+  if (cible.nature !== nature) throw new GesteInvalide('forme', 'cible de nature inattendue');
+  if (typeof cible.cle !== 'string' || !cible.cle || CONTROLE.test(cible.cle)) {
+    throw new GesteInvalide('forme', 'cible mal formée');
+  }
+  // §2.4 : une entrée est un chemin relatif sous 00-inbox/ (le Mac le revérifie).
+  if (nature === 'entree' && (!cible.cle.startsWith('00-inbox/') || cible.cle.includes('..') || cible.cle.includes('\\'))) {
+    throw new GesteInvalide('forme', 'cible hors de 00-inbox');
+  }
+  if (typeof cible.empreinte !== 'string' || !EMPREINTE.test(cible.empreinte)) {
+    throw new GesteInvalide('forme', 'empreinte absente : recharger l\'état');
+  }
+  return { nature: cible.nature, cle: cible.cle, empreinte: cible.empreinte };
+}
+
+function verbeActif(verbe) {
+  if (typeof verbe !== 'string' || !VERBES_ACTIFS.includes(verbe)) {
+    throw new GesteInvalide('verbe_hors_liste', 'verbe hors de la liste fermée');
+  }
+}
+
+function hex(octets) {
+  return Array.from(octets, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function nouvelId(date = new Date()) {
+  const compact = date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  return compact + '-' + hex(crypto.getRandomValues(new Uint8Array(4)));
+}
+
+export function cheminDuGeste(id) {
+  if (typeof id !== 'string' || !FORME_ID.test(id)) throw new GesteInvalide('forme', 'identifiant de geste mal formé');
+  return DOSSIER_GESTES + '/' + id.slice(0, 4) + '-' + id.slice(4, 6) + '/' + id + '.json';
+}
+
+/*
+ * Rend le geste prêt à mettre en file, champs dans l'ordre de §2.1.
+ * Lève GesteInvalide (code, message, parametre) au premier écart.
+ */
+export function construire(verbe, parametres, cible) {
+  verbeActif(verbe);
+  const propres = parametresPropres(verbe, parametres);
+  const c = ciblePropre(verbe, cible);
+  const maintenant = new Date();
+  const geste = {
+    v: VERSION_GESTE,
+    id: nouvelId(maintenant),
+    cree_le: maintenant.toISOString(),
+    channel: 'pwa',
+    verbe: verbe,
+    cible: c,
+    parametres: propres,
+  };
+  verifier(geste);
+  return geste;
+}
+
+/* Contrôle un geste déjà construit (avant la mise en file, et dans les essais). */
+export function verifier(geste) {
+  if (!geste || typeof geste !== 'object' || Array.isArray(geste)) throw new GesteInvalide('forme', 'geste mal formé');
+  const attendus = ['v', 'id', 'cree_le', 'channel', 'verbe', 'cible', 'parametres'];
+  if (Object.keys(geste).join(',') !== attendus.join(',')) throw new GesteInvalide('forme', 'champs du geste inattendus');
+  if (geste.v !== VERSION_GESTE) throw new GesteInvalide('version', 'version de geste inconnue');
+  if (geste.channel !== 'pwa') throw new GesteInvalide('channel', 'canal non admis');
+  cheminDuGeste(geste.id);
+  if (typeof geste.cree_le !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(geste.cree_le)) {
+    throw new GesteInvalide('forme', 'horodatage mal formé');
+  }
+  if (geste.cree_le.slice(0, 19).replace(/[-:]/g, '') + 'Z' !== geste.id.slice(0, 16)) {
+    throw new GesteInvalide('forme', 'identifiant et horodatage en désaccord');
+  }
+  verbeActif(geste.verbe);
+  const propres = parametresPropres(geste.verbe, geste.parametres);
+  if (Object.keys(propres).length !== Object.keys(geste.parametres).length) throw new GesteInvalide('parametres', 'paramètre vide');
+  ciblePropre(geste.verbe, geste.cible);
+  if (new TextEncoder().encode(JSON.stringify(geste)).length > TAILLE_MAX_OCTETS) {
+    throw new GesteInvalide('forme', 'geste de plus de 1 Mio');
+  }
+  return true;
+}
