@@ -14,7 +14,7 @@
  *   disparu reste ici, montré dans la feuille État, jusqu'à ce que l'utilisateur le retire.
  */
 
-import { EXTENSIONS_FICHIERS, LIMITES_FICHIERS } from './config.js';
+import { API, EXTENSIONS_FICHIERS, LIMITES_FICHIERS } from './config.js';
 import * as stockage from './stockage.js';
 import * as coffre from './coffre.js';
 import * as enveloppe from './enveloppe.js';
@@ -30,6 +30,7 @@ export const REPRISE_MS = 60000;
 
 let passage = null;
 let branche = false;
+let bridee = ''; // l'adresse du Mac à laquelle la page s'est limitée
 let dernier = null; // {quand, issue} du dernier essai, pour la feuille État
 const abonnes = new Set();
 
@@ -79,7 +80,7 @@ export const ISSUES = Object.freeze({
   recu: 'Le Mac a répondu.',
   configurer: 'Adresse et clé du Mac à saisir dans Réglages.',
   adresse: 'Adresse du Mac à ressaisir dans Réglages.',
-  injoignable: 'Mac injoignable : éteint, sur un autre Wi-Fi, ou accès au réseau local refusé à l\'app.',
+  injoignable: 'Mac injoignable : récepteur éteint (il s\'allume sur le board), autre Wi-Fi, ou accès au réseau local refusé à l\'app.',
   cle: 'Le Mac refuse la clé : ressaisis-la dans Réglages.',
   occupe: 'Le Mac n\'a pas pu prendre le fichier : nouvel essai dans une minute.',
   inconnu: 'Réponse qui ne vient pas du Mac : rien n\'a été effacé.',
@@ -125,6 +126,25 @@ export async function configurer(saisieAdresse, saisieCle) {
   prevenir();
   return '';
 }
+
+/*
+ * La règle publiée admet tout hôte sur le port du Mac, dont l'adresse ne se publie pas. Dès
+ * qu'elle est connue, la page s'y limite : une seconde règle ne peut que restreindre, et
+ * vaut jusqu'à la fermeture de l'app.
+ */
+export async function resserrer() {
+  if (bridee || typeof document === 'undefined' || !document.head) return;
+  const a = await adresse();
+  if (!a || bridee) return;
+  const m = document.createElement('meta');
+  m.httpEquiv = 'Content-Security-Policy';
+  m.content = 'connect-src ' + API + ' ' + a;
+  document.head.appendChild(m);
+  bridee = a;
+}
+
+/* Vrai si l'adresse a changé depuis : la nouvelle ne vaut qu'à la prochaine ouverture. */
+export async function aRouvrir() { return !!bridee && bridee !== (await adresse()); }
 
 /* ------------------------------ Fichiers en attente ------------------------------ */
 
@@ -295,10 +315,10 @@ export function brancher(file) {
   window.addEventListener('online', essayer);
   document.addEventListener('visibilitychange', essayer);
   setInterval(essayer, REPRISE_MS);
-  coffre.surChangement((info) => { if (info && info.raison === 'ouvert') essayer(); });
+  coffre.surChangement((info) => { if (info && info.raison === 'ouvert') resserrer().catch(() => {}).then(essayer); });
   file.surChangement((info) => {
     if (info && (info.raison === 'annule' || info.raison === 'retire')) effacer(info.id).catch(() => {});
     else if (info && info.raison === 'envoye') essayer();
   });
-  balayer().catch(() => {}).then(essayer);
+  balayer().then(resserrer).catch(() => {}).then(essayer);
 }

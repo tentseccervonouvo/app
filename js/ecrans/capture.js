@@ -2,7 +2,6 @@
  * Écran Capture (L1-24, E7, E12 ; contrat §9.4).
  *
  * Titre, détail, et un type choisi avant l'envoi : jamais présélectionné ni deviné.
- * Journal, quand le Mac l'accepte, dépose une demande d'action (contrat du lot 3, §6.3).
  * Général laisse l'IA trier. Aucun micro ; des pièces jointes seulement quand le Mac dit les
  * attendre (`listes.fichiers`, L4-16 partie 5) : elles restent en mémoire jusqu'à l'envoi,
  * puis envoi.js les garde, chiffrées, avant que le geste entre en file. Le formulaire en cours est
@@ -51,31 +50,7 @@ export function tailleLisible(octets) {
   return mo >= 1 ? mo.toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(octets / 1024)) + ' Ko';
 }
 
-export const AIDE_FICHIERS = 'Les fichiers vont droit au Mac par le Wi-Fi, chiffrés, quand il est allumé. En attendant, ils restent sur ce téléphone, chiffrés aussi.';
-export const JOURNAL_SANS_FICHIER = 'Le journal ne prend pas de fichier : retire-les, ou choisis un autre type.';
-
-/* Le mode Journal : un texte, pas un type de capture. Il part par `demander_action`. */
-export const JOURNAL = 'journal';
-export const AIDE_JOURNAL = 'Journal : le titre est facultatif. Le Mac transmet ton texte, qui devient l\'entrée de journal du jour à son prochain traitement.';
-
-/* Le titre, s'il y en a un, puis le détail : le geste n'a qu'un champ. */
-export function texteJournal({ titre, corps }) {
-  return [String(titre || '').trim(), String(corps || '').trim()].filter(Boolean).join('\n\n');
-}
-
-export function parametresJournal(s) {
-  return { action: JOURNAL, texte: texteJournal(s) };
-}
-
-/* Ce qui empêche d'envoyer un journal, ou null. */
-export function obstacleJournal(s, verrouille) {
-  if (verrouille) return 'Déverrouille l\'app pour capturer.';
-  const texte = texteJournal(s);
-  if (!texte) return 'Écris ton entrée de journal.';
-  const nb = [...texte].length;
-  if (nb > config.LIMITES.texte_action) return 'Journal trop long : ' + nb + ' caractères, ' + config.LIMITES.texte_action + ' au plus.';
-  return null;
-}
+export const AIDE_FICHIERS = 'Les fichiers vont droit au Mac par le Wi-Fi, chiffrés, quand son récepteur est allumé. En attendant, ils restent sur ce téléphone, chiffrés aussi.';
 
 /*
  * Calendar (L4-16, partie 4) : le créneau se lit dans le détail, s'affiche en entier, et
@@ -254,7 +229,6 @@ function garder() {
 
 function obstacle() {
   const s = lireSaisie();
-  if (s.type === JOURNAL) return pieces.length ? JOURNAL_SANS_FICHIER : obstacleJournal(s, contexte.verrouille());
   const c = s.type === CALENDAR ? champs.calendar : null;
   return obstacleCapture(s, champs.types, contexte.verrouille()) || (c ? obstacleCalendar(c.vu, c.sansDate) : null);
 }
@@ -266,9 +240,8 @@ function majEnvoi() {
   champs.envoi.disabled = !!raison;
   champs.raison.textContent = raison || '';
   champs.raison.hidden = !raison;
-  champs.titre.placeholder = champs.type === JOURNAL ? 'Titre (facultatif)' : 'Quoi ?';
-  champs.corps.placeholder = champs.type === JOURNAL ? 'Ton entrée de journal'
-    : champs.calendar && champs.type === CALENDAR ? 'Quand ? Par exemple : jeudi 14h' : 'Détail (facultatif)';
+  champs.titre.placeholder = 'Quoi ?';
+  champs.corps.placeholder = champs.calendar && champs.type === CALENDAR ? 'Quand ? Par exemple : jeudi 14h' : 'Détail (facultatif)';
   for (const b of champs.boutonsType) b.classList.toggle('on', b.dataset.type === champs.type);
   for (const b of champs.boutonsType) b.setAttribute('aria-pressed', b.dataset.type === champs.type ? 'true' : 'false');
 }
@@ -316,22 +289,19 @@ async function capturer() {
   const s = lireSaisie();
   if (obstacle()) return;
   const jointes = pieces;
-  const journal = s.type === JOURNAL;
   const cal = s.type === CALENDAR ? champs.calendar : null;
   const date = cal && !cal.sansDate ? cal.vu : null;
   let g;
   try {
-    const p = journal ? parametresJournal(s) : cal ? parametresCalendar(s, cal.vu, cal.sansDate) : parametresCapture(s);
+    const p = cal ? parametresCalendar(s, cal.vu, cal.sansDate) : parametresCapture(s);
     if (jointes.length) p.fichiers = envoi.annonce(jointes);
-    g = geste.construire(journal ? 'demander_action' : 'capturer', p, null);
+    g = geste.construire('capturer', p, null);
   } catch (err) {
     contexte.annoncer('Capture refusée ici : ' + commun.messageErreur(err));
     return;
   }
   const suiteFichiers = !jointes.length ? '' : jointes.length === 1 ? ' · 1 fichier partira au Mac par le Wi-Fi' : ' · ' + jointes.length + ' fichiers partiront au Mac par le Wi-Fi';
-  const annonce = journal
-    ? 'Journal en file · transmis au prochain cycle du Mac'
-    : commun.libelleDe(champs.types, s.type) + ' « ' + g.parametres.titre + ' » en file · ' + (date ? date.phrase + ' · ' + (cal.pose ? 'posé au prochain cycle du Mac' : 'à valider sur le Mac') : 'appliquée au prochain cycle du Mac') + suiteFichiers;
+  const annonce = commun.libelleDe(champs.types, s.type) + ' « ' + g.parametres.titre + ' » en file · ' + (date ? date.phrase + ' · ' + (cal.pose ? 'posé au prochain cycle du Mac' : 'à valider sur le Mac') : 'appliquée au prochain cycle du Mac') + suiteFichiers;
   const ctx = contexte;
   let enFile = false;
   champs.envoi.disabled = true; // chiffrer une longue vidéo prend du temps : un seul envoi
@@ -372,8 +342,6 @@ export async function monter(conteneur, ctx) {
   }
   const courant = ctx.etat.courant() || {};
   const types = (courant.etat && courant.etat.listes && courant.etat.listes.types_capture) || [];
-  const journal = commun.actionDemandable(courant.etat, JOURNAL);
-  const params = typeof ctx.params === 'function' ? ctx.params() : null;
 
   const brouillon = await lireBrouillon(ctx.coffre);
   if (hote !== conteneur) return;
@@ -388,10 +356,7 @@ export async function monter(conteneur, ctx) {
   corps.setAttribute('aria-label', 'Détail');
   corps.value = brouillon ? brouillon.corps || '' : '';
 
-  // Les boutons proposés : les types, puis Journal si le Mac accepte la demande.
-  const choix = types.map(([slug, libelle]) => [slug, libelle]).concat(journal ? [[JOURNAL, 'Journal']] : []);
-  let typeGarde = brouillon && choix.some((p) => p[0] === brouillon.type) ? brouillon.type : '';
-  if (journal && params && params.mode === JOURNAL) typeGarde = JOURNAL;
+  const typeGarde = brouillon && types.some((p) => p[0] === brouillon.type) ? brouillon.type : '';
   champs = { titre, corps, type: typeGarde, types, boutonsType: [], envoi: null, raison: null, calendar: null };
 
   conteneur.appendChild(titre);
@@ -400,7 +365,7 @@ export async function monter(conteneur, ctx) {
   const grille = n('div', 'types');
   grille.setAttribute('role', 'group');
   grille.setAttribute('aria-label', 'Type');
-  for (const [slug, libelle] of choix) {
+  for (const [slug, libelle] of types) {
     const b = commun.bouton(libelle, '', () => {
       champs.type = slug;
       majEnvoi();
@@ -427,7 +392,6 @@ export async function monter(conteneur, ctx) {
   conteneur.appendChild(envoi);
   conteneur.appendChild(raison);
 
-  if (journal) conteneur.appendChild(n('p', 'aide', AIDE_JOURNAL));
   // La dernière aide dit qu'aucun fichier ne se joint ici : vraie tant que le Mac n'en attend pas.
   for (const a of fichiers ? AIDES.slice(0, -1).concat(AIDE_FICHIERS) : AIDES) conteneur.appendChild(n('p', 'aide', a));
   if (brouillon && (brouillon.titre || brouillon.corps)) conteneur.appendChild(n('p', 'aide', 'Capture en cours reprise.'));

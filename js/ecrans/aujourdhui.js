@@ -6,12 +6,26 @@
  * Le brief est rendu par markdown.rendre du noyau, jamais comme du HTML.
  */
 
+import * as geste from '../noyau/geste.js';
 import * as markdown from '../noyau/markdown.js';
 import * as commun from './commun.js';
 
 const { n } = commun;
 
 /* ------------------------------ Fonctions pures ------------------------------ */
+
+/* Le chemin de la note d'une réunion, ou '' : c'est d'elle que part une préparation. */
+function noteDe(chemin) {
+  const c = String(chemin || '');
+  return c.endsWith('.md') ? c : '';
+}
+
+/* Ce que « Préparer » demande au Mac : la note en source, et de quoi la reconnaître. */
+export function demandePreparer(ligne) {
+  const d = ligne.debut;
+  return { action: 'preparer', source: ligne.note,
+    texte: 'Prépare la réunion « ' + ligne.titre + ' » du ' + d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) + (ligne.heure ? ' à ' + ligne.heure : '') };
+}
 
 /*
  * Les lignes de « La journée » pour la date du téléphone : réunions notées dans le vault
@@ -23,11 +37,11 @@ export function journeeDuJour(etat, jour) {
   const lignes = [];
   for (const r of j.reunions || []) {
     if (String(r.debut || '').slice(0, 10) !== jour) continue;
-    lignes.push({ debut: String(r.debut), heure: commun.heureDe(r.debut), titre: String(r.titre || ''), allure: 'notée', classe: 'notee' });
+    lignes.push({ debut: String(r.debut), heure: commun.heureDe(r.debut), titre: String(r.titre || ''), allure: 'notée', classe: 'notee', note: noteDe(r.chemin) });
   }
   for (const c of j.creneaux || []) {
     if (String(c.debut || '').slice(0, 10) !== jour) continue;
-    lignes.push({ debut: String(c.debut), heure: commun.heureDe(c.debut), titre: String(c.titre || ''), allure: 'posé', classe: 'pose' });
+    lignes.push({ debut: String(c.debut), heure: commun.heureDe(c.debut), titre: String(c.titre || ''), allure: 'posé', classe: 'pose', note: noteDe(c.source) });
   }
   lignes.sort((a, b) => (a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : 0));
   return lignes;
@@ -49,6 +63,15 @@ export function attenteEntree(etat) {
 
 let hote = null;
 let contexte = null;
+
+/* Une demande que le Mac sert à son prochain cycle. */
+async function demander(parametres, annonce) {
+  try {
+    await commun.envoyerGeste(contexte, geste.construire('demander_action', parametres, null), annonce, rendre);
+  } catch (err) {
+    contexte.annoncer('Demande non écrite : ' + commun.messageErreur(err));
+  }
+}
 
 function rendre() {
   if (!hote) return;
@@ -102,6 +125,11 @@ function rendre() {
     ligne.appendChild(n('span', 'h', l.heure));
     ligne.appendChild(n('span', '', l.titre));
     ligne.appendChild(n('span', 'allure ' + l.classe, l.allure));
+    if (l.note && commun.actionDemandable(etat, 'preparer')) {
+      const b = commun.bouton('Préparer', 'discret', () => demander(demandePreparer(l), 'Préparation en file · écrite au prochain cycle du Mac'));
+      b.setAttribute('aria-label', 'Préparer ' + l.titre);
+      ligne.appendChild(b);
+    }
     carte.appendChild(ligne);
   }
   carte.appendChild(n('div', 'petit muted', 'Depuis le vault : réunions notées et créneaux posés par le dispositif. L\'agenda complet est dans Google Agenda.'));
@@ -116,6 +144,13 @@ function rendre() {
     const corps = n('div', 'carte brief md');
     corps.appendChild(markdown.rendre(String(brief.corps || '')));
     hote.appendChild(corps);
+  }
+  // Le Mac sert la demande à son cycle ; un Mac d'avant le lot 3 ne liste aucune action.
+  if (commun.actionsDe(etat)) {
+    const g = n('div', 'gestes');
+    g.appendChild(commun.bouton(brief ? 'Régénérer le brief' : 'Demander le brief du jour', '',
+      () => demander({ action: 'brief' }, 'Brief en file · écrit au prochain cycle du Mac')));
+    hote.appendChild(g);
   }
 
   // La dernière passe, si le Mac la dit, et le lien pour en lancer une.

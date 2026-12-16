@@ -44,9 +44,9 @@ const LIMITE_SOUS_DOSSIER = 120;
 const LIMITE_CHEMIN = 500;
 
 // Contrat du lot 3, §2 : les actions qu'une demande peut nommer.
-export const ACTIONS_DEMANDE = Object.freeze(['journal', 'brief', 'repas', 'cadeaux']);
+export const ACTIONS_DEMANDE = Object.freeze(['rediger', 'preparer', 'brief', 'repas', 'cadeaux']);
 // Celles qui n'ont pas de sens sans texte : TEXTE_OBLIGATOIRE, scripts/skill_request.py.
-export const DEMANDES_AVEC_TEXTE = Object.freeze(['journal', 'cadeaux']);
+export const DEMANDES_AVEC_TEXTE = Object.freeze(['rediger', 'preparer', 'cadeaux']);
 // Contrat du lot 4, §2 : une carte se confie avec toute skill que le Mac liste. Ce téléphone
 // contrôle la forme du nom (validate_frontmatter.NOM_ACTION), le Mac contrôle la liste.
 export const NOM_ACTION = /^[a-z0-9][a-z0-9-]{0,63}$/;

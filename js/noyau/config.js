@@ -6,7 +6,7 @@
  */
 
 // Égale au nom du cache de sw.js : les deux se changent ensemble à chaque publication.
-export const VERSION = 'coquille-5';
+export const VERSION = 'coquille-6';
 
 export const API = 'https://api.github.com';
 export const VERSION_API_GITHUB = '2022-11-28';
@@ -51,7 +51,7 @@ export const LIMITES = Object.freeze({
   titre: 300, corps: 200000, motif: 2000, attend: 200,
   // Contrat du lot 3, §2 : relance d'une sortie, texte d'une action demandée, consigne
   // d'une carte confiée.
-  consigne: 2000, texte_action: 2000, consigne_carte: 500,
+  consigne: 2000, texte_action: 20000, consigne_carte: 500,
 });
 export const FENETRE_LOCALE_JOURS = 14;
 export const NOTES_GARDEES = 50;

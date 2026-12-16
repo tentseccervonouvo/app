@@ -3,8 +3,8 @@
  *
  * Chat ouvre une session Claude Code sur le vault, sans texte prérempli. Skills liste les
  * actions du téléphone telles que l'état les porte, avec leur consigne ; leur lien ne porte
- * que la commande nue. Deux d'entre elles, Repas et Cadeaux, se demandent aussi d'ici par un
- * geste que le Mac sert ; pour les autres, ce que tu écris, tu l'écris dans Claude.
+ * que la commande nue. Celles de DEMANDES se demandent aussi d'ici, par un geste que le Mac
+ * sert ; pour les autres, ce que tu écris, tu l'écris dans Claude.
  * Les liens s'ouvrent dans le toucher même ; le propriétaire et le dépôt viennent du coffre.
  */
 
@@ -16,7 +16,10 @@ import * as commun from './commun.js';
 const { n } = commun;
 
 // Les actions qui se demandent ici, et ce que leur champ suggère (L4-16, partie 8).
-const DEMANDES = Object.freeze({ repas: 'Combien de repas, une envie (facultatif)', cadeaux: 'Une idée, pour qui ; ou ce qui a changé' });
+const DEMANDES = Object.freeze({
+  rediger: 'À qui, et ce que le texte doit dire ; colle le mail reçu dessous s\'il y en a un',
+  preparer: 'Quelle réunion, avec qui', repas: 'Combien de repas, une envie (facultatif)', cadeaux: 'Une idée, pour qui ; ou ce qui a changé',
+});
 const saisies = {}; // ce qui est tapé et pas encore demandé ; vidé au verrouillage
 
 let hote = null;
@@ -69,11 +72,6 @@ function actions(zone, etat) {
       carte.appendChild(n('div', 'petit muted', 'Consigne envoyée : ' + a.commande));
       ouvrirDansClaude(carte, 'Ouvrir dans Claude Code', String(a.commande));
     }
-    if (a.nom === 'journal' && commun.actionDemandable(etat, 'journal')) {
-      const g = n('div', 'gestes');
-      g.appendChild(commun.bouton('Écrire dans Capturer', '', () => contexte.naviguer('capture', { mode: 'journal' })));
-      carte.appendChild(g);
-    }
     if (DEMANDES[a.nom] && commun.actionDemandable(etat, a.nom)) carte.appendChild(demande(a));
     zone.appendChild(carte);
   }
@@ -83,7 +81,7 @@ function actions(zone, etat) {
 function demande(a) {
   const zone = n('div', '');
   const texte = document.createElement('textarea');
-  texte.maxLength = LIMITES.consigne;
+  texte.maxLength = LIMITES.texte_action;
   texte.placeholder = DEMANDES[a.nom];
   texte.value = saisies[a.nom] || '';
   texte.addEventListener('input', () => { saisies[a.nom] = texte.value; });

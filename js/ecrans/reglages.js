@@ -343,7 +343,8 @@ async function envoiAuMac(conteneur, ctx) {
     const saisie = cle.value;
     cle.value = '';
     try {
-      dit.textContent = (await envoi.configurer(adresse.value, saisie)) || 'Adresse et clé enregistrées. Touche « Tester ».';
+      dit.textContent = (await envoi.configurer(adresse.value, saisie))
+        || ((await envoi.aRouvrir()) ? 'Enregistré. Ferme l\'app, rouvre-la, puis touche « Tester ».' : 'Adresse et clé enregistrées. Touche « Tester ».');
     } catch (err) {
       dit.textContent = 'Non enregistré : ' + commun.messageErreur(err);
     }
