@@ -22,15 +22,15 @@ export const TYPE_REUNION = 'meeting';
 // Les colonnes retirées au lot 4 et celle qui les remplace (`kanban_add.COLONNES_DISPARUES`).
 // Un état écrit avant la migration du tableau les porte encore : ses cartes restent lisibles.
 export const COLONNES_DISPARUES = Object.freeze({
-  Quick: 'backlog', 'Tâche courte': 'backlog', 'On Hold': 'backlog', 'Déléguer': 'p1',
+  Express: 'backlog', Quick: 'backlog', 'Tâche courte': 'backlog', 'On Hold': 'backlog', 'Déléguer': 'p1',
 });
 
 // La colonne close, hors de toute vue par urgence ou par taille (`taches.CLOSE`).
 export const COLONNE_FAITE = 'Done';
 
-// La colonne des actions de moins de 5 minutes et son sous-titre (contrat du lot 2, §1 et
-// §5). Elle se reconnaît à son slug, que le Mac écrit dans l'état.
-export const SLUG_EXPRESS = 'express';
+// La taille des actions de moins de 5 minutes, qui ont leur bande en haut du tableau. Un état
+// d'avant le 2026-12-16 en fait encore une colonne, sous le même slug.
+export const TAILLE_EXPRESS = 'express';
 export const SOUS_TITRE_EXPRESS = 'moins de 5 min';
 
 // Les deux choix de l'assigné. Le téléphone dit « Moi » : aucun nom dans les fichiers publiés.
@@ -58,10 +58,11 @@ export const A_VALIDER_SUR_MAC = 'À valider sur le Mac';
 // valeurs proposées viennent toujours de `listes.tailles` ; ce tableau ne fait que les
 // nommer comme le Mac.
 export const LIBELLES_TAILLE = Object.freeze({
-  s: 's · ⅓ de bloc',
-  m: 'm · un bloc',
-  l: 'l · deux blocs',
-  xl: 'xl · à décomposer',
+  express: 'Express',
+  s: 'S',
+  m: 'M',
+  l: 'L',
+  xl: 'XL',
 });
 
 // Ce que devient une proposition de nature `note` (contrat du lot 3, §1.1 : `p_type`).

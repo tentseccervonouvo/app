@@ -19,13 +19,16 @@ const { n } = commun;
 
 /*
  * Les trois dimensions, libellés du Mac (`kanban_add.URGENCES`, `kanban_add.BY_STATUS`).
- * Une taille vide est une carte non dimensionnée, et « À classer » la colonne Inbox.
+ * Une taille vide est une carte non dimensionnée. Une carte à classer (colonne Inbox) se range
+ * avec Backlog, et son tag le dit. Les cartes Express sont dans leur bande.
  */
 export const DIMENSIONS = Object.freeze([
   { cle: 'urgence', nom: 'Urgence', valeurs: [['today', 'Today'], ['semaine', 'This week'], ['plus_tard', 'Later']] },
-  { cle: 'importance', nom: 'Importance', valeurs: [['p1', 'Focus'], ['backlog', 'Backlog'], ['idee', 'Ideas'], ['inbox', 'À classer']] },
+  { cle: 'importance', nom: 'Importance', valeurs: [['p1', 'Focus'], ['backlog', 'Backlog'], ['idee', 'Ideas']] },
   { cle: 'taille', nom: 'Taille', valeurs: [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL'], ['', '?']] },
 ]);
+const A_CLASSER = ['inbox', 'À classer'];
+const EN_RETARD = ['late', 'Late']; // le tag d'une échéance passée : la carte reste dans Today
 export const VUE_PAR_DEFAUT = Object.freeze({ a: 'urgence', b: '' });
 const CLE_VUE = 'vue_actions'; // dans le magasin `reglages` : deux noms de dimension, rien du vault
 
@@ -62,8 +65,13 @@ export function importanceDe(colonne) {
   const disparue = commun.COLONNES_DISPARUES[colonne.nom];
   if (disparue) return disparue;
   if (colonne.nom === commun.COLONNE_FAITE) return 'done';
-  const connus = [commun.SLUG_EXPRESS, 'p1', 'backlog', 'idee', 'inbox'];
+  const connus = ['p1', 'backlog', 'idee', 'inbox'];
   return connus.includes(colonne.slug) ? colonne.slug : 'inbox';
+}
+
+/* Vrai pour une carte ouverte de moins de 5 minutes : elle est dans la bande du haut. */
+function estExpress(carte) {
+  return carte.importance !== 'done' && (carte.taille === commun.TAILLE_EXPRESS || carte.colonne === 'Express');
 }
 
 /* Qui s'en charge : 'moi', 'ia', 'delegue', ou '' si l'état ne le dit pas. */
@@ -96,7 +104,7 @@ export function vueAdmise(vue, dimensions) {
  */
 export function classer(etat, jour, vue) {
   const colonnes = (etat && etat.taches && etat.taches.colonnes) || [];
-  const importances = DIMENSIONS[1].valeurs.map((v) => v[0]);
+  const importances = DIMENSIONS[1].valeurs.map((v) => v[0]).concat(A_CLASSER[0]);
   const cartes = [];
   for (const col of colonnes) {
     const importance = importanceDe(col);
@@ -114,16 +122,17 @@ export function classer(etat, jour, vue) {
   });
   const de = (nom) => DIMENSIONS.find((d) => d.cle === nom) || null;
   const valeur = (k, d) => {
-    const v = d.cle === 'taille' ? String(k.taille || '') : k[d.cle];
+    let v = d.cle === 'taille' ? String(k.taille || '') : k[d.cle];
+    if (v === A_CLASSER[0]) v = 'backlog';
     return d.valeurs.some((x) => x[0] === v) ? v : d.valeurs[d.valeurs.length - 1][0];
   };
   const dimA = de(vue.a);
   const dimB = vue.b ? de(vue.b) : null;
-  const ouvertes = triees(cartes.filter((k) => k.importance !== commun.SLUG_EXPRESS && k.importance !== 'done'));
+  const ouvertes = triees(cartes.filter((k) => !estExpress(k) && k.importance !== 'done'));
   return {
     dimA,
     dimB,
-    express: triees(cartes.filter((k) => k.importance === commun.SLUG_EXPRESS)),
+    express: triees(cartes.filter(estExpress)),
     faites: cartes.filter((k) => k.importance === 'done'),
     lignes: dimA.valeurs.map(([v, nom]) => {
       const siennes = ouvertes.filter((k) => valeur(k, dimA) === v);
@@ -137,16 +146,16 @@ export function classer(etat, jour, vue) {
   };
 }
 
-/* Les tags d'une carte ouverte : [[dimension, valeur, libellé]]. Express n'a pas d'importance ;
-   une taille absente de l'état n'est pas dite. */
+/* Les tags d'une carte ouverte : [[dimension, valeur, libellé]]. La bande Express dit
+   déjà la taille de ses cartes ; une taille absente de l'état n'est pas dite. */
 export function tagsDe(carte) {
   if (carte.importance === 'done') return [];
   const tags = [];
   for (const i of [1, 0, 2]) {
     const d = DIMENSIONS[i];
-    if (d.cle === 'importance' && carte.importance === commun.SLUG_EXPRESS) continue;
-    if (d.cle === 'taille' && typeof carte.taille !== 'string') continue;
-    const v = d.valeurs.find((x) => x[0] === carte[d.cle]);
+    if (d.cle === 'taille' && (estExpress(carte) || typeof carte.taille !== 'string')) continue;
+    let v = d.valeurs.concat([A_CLASSER]).find((x) => x[0] === carte[d.cle]);
+    if (d.cle === 'urgence' && carte.tard && carte.urgence === 'today') v = EN_RETARD;
     if (v) tags.push([d.cle, v[0], v[1]]);
   }
   return tags;
@@ -162,7 +171,7 @@ export function texteAttente(carte) {
 }
 
 /* Les colonnes vers lesquelles déplacer une carte : `listes.colonnes`, dans l'ordre
-   affiché, sans la sienne ni une colonne que ce téléphone ne sait plus envoyer. */
+   affiché, sans la sienne, ni Inbox (« à classer » ne se choisit pas), ni une colonne que ce téléphone ne sait plus envoyer. */
 export function colonnesCible(etat, carte) {
   const colonnes = (etat && etat.listes && etat.listes.colonnes) || [];
   const ordre = (etat && etat.taches && etat.taches.ordre) || [];
@@ -172,7 +181,7 @@ export function colonnesCible(etat, carte) {
     .map((nom, i) => ({ nom, i }))
     .sort((a, b) => (pos(a.nom) - pos(b.nom)) || (a.i - b.i))
     .map((x) => x.nom)
-    .filter((nom) => nom !== carte.colonne && geste.COLONNES.includes(nom));
+    .filter((nom) => nom !== carte.colonne && nom !== 'Inbox' && geste.COLONNES.includes(nom));
 }
 
 /* Une carte porte un geste si elle a un identifiant de note et une empreinte (§2.4). */
@@ -425,13 +434,33 @@ function reglageAssigne(corps, carte, etat) {
   }
 }
 
+const LISTE_TACHES = 'taches-ouvertes';
+
+/* Les titres des autres cartes ouvertes, que propose « En attente de ». Le Mac fait d'un titre
+   choisi un lien vers la tâche ; tout autre texte reste du texte. */
+function listeTaches(etat, carte) {
+  const liste = n('datalist', '');
+  liste.id = LISTE_TACHES;
+  for (const col of etat.taches.colonnes) {
+    if (col.nom === commun.COLONNE_FAITE) continue;
+    for (const k of col.cartes || []) {
+      if (!k.id || k.id === carte.id) continue;
+      const option = n('option', '');
+      option.value = String(k.titre || '');
+      liste.appendChild(option);
+    }
+  }
+  return liste;
+}
+
 function ouvrirFiche(carte, etat) {
   fermerFeuille();
   feuille = commun.feuilleBas(hote, carte.titre || carte.id, surFermeture);
   const corps = feuille.corps;
   const listes = etat.listes || {};
   const resp = responsableDe(carte);
-  ligneInfo(corps, 'Importance', carte.colonne);
+  ligneInfo(corps, carte.colonne === commun.COLONNE_FAITE ? 'Statut' : 'Importance',
+    carte.importance === A_CLASSER[0] ? A_CLASSER[1] : carte.colonne);
   ligneInfo(corps, 'Échéance', carte.echeance);
   if (typeof carte.taille === 'string') ligneInfo(corps, 'Taille', carte.taille ? commun.libelleTaille(carte.taille) : 'non dimensionnée');
   ligneInfo(corps, commun.libelleAttente(resp), carte.attend || (resp === 'delegue' ? 'à préciser' : ''));
@@ -448,15 +477,24 @@ function ouvrirFiche(carte, etat) {
     reglageAssigne(corps, carte, etat);
 
     // L'importance : la colonne du tableau, donc un déplacement.
-    corps.appendChild(n('div', 'sec', 'Déplacer vers'));
+    corps.appendChild(n('div', 'sec', carte.colonne === commun.COLONNE_FAITE ? 'Rouvrir en' : 'Importance'));
     const chips = n('div', 'chips');
-    for (const nom of colonnesCible(etat, carte)) {
-      chips.appendChild(commun.bouton(nom, 'chip', async () => {
-        const texte = 'Déplacé « ' + carte.titre + ' » vers ' + nom;
-        if (await mettreEnFile('deplacer_carte', { colonne: nom }, cibleDe(carte), texte)) fermerFeuille();
-      }));
+    const deplacer = (nom, classe) => commun.bouton(nom, classe, async () => {
+      const texte = 'Déplacé « ' + carte.titre + ' » vers ' + nom;
+      if (await mettreEnFile('deplacer_carte', { colonne: nom }, cibleDe(carte), texte)) fermerFeuille();
+    });
+    const cibles = colonnesCible(etat, carte);
+    for (const nom of cibles) {
+      if (nom !== commun.COLONNE_FAITE) chips.appendChild(deplacer(nom, 'chip'));
     }
     corps.appendChild(chips);
+    // « Done » est un statut, pas une importance : son bouton est à part.
+    if (cibles.includes(commun.COLONNE_FAITE)) {
+      corps.appendChild(n('div', 'sec', 'Statut'));
+      const statut = n('div', 'chips');
+      statut.appendChild(deplacer(commun.COLONNE_FAITE, 'chip'));
+      corps.appendChild(statut);
+    }
 
     // Modifier : titre, échéance, taille, responsable, attente
     corps.appendChild(n('div', 'sec', 'Modifier'));
@@ -480,7 +518,9 @@ function ouvrirFiche(carte, etat) {
       selResp = commun.selecteur(commun.CHOIX_RESPONSABLE, resp);
       corps.appendChild(commun.champ('Responsable', selResp));
     }
-    const attend = commun.saisie('text', carte.attend || '', { maxlength: '200', placeholder: 'qui ou quoi', autocomplete: 'off' });
+    const attend = commun.saisie('text', carte.attend || '', { maxlength: '200', placeholder: 'une tâche, ou du texte', autocomplete: 'off' });
+    corps.appendChild(listeTaches(etat, carte));
+    attend.setAttribute('list', LISTE_TACHES);
     corps.appendChild(commun.champAttente(attend, selResp));
     const gestes = n('div', 'gestes');
     gestes.appendChild(commun.bouton('Enregistrer', 'primary', async () => {

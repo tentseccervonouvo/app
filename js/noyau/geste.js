@@ -30,11 +30,11 @@ const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
 export const TYPES_NOTE = Object.freeze(['note', 'decision']);
 // Lot 4 (docs/app-v2/lot4-conception.md, §1) : une colonne ne dit que l'importance. La taille,
 // l'attente et le responsable sont des champs de la carte.
-export const CATEGORIES = Object.freeze(['backlog', 'express', 'idee', 'p1']);
+export const CATEGORIES = Object.freeze(['backlog', 'idee', 'p1']);
 // Confier à l'IA demande une action : c'est le verbe `assigner`, pas cette liste.
 const RESPONSABLES = Object.freeze(['moi', 'delegue']);
-const TAILLES = Object.freeze(['s', 'm', 'l', 'xl']);
-export const COLONNES = Object.freeze(['Inbox', 'Express', 'Focus', 'Backlog', 'Ideas', 'Done']);
+const TAILLES = Object.freeze(['express', 's', 'm', 'l', 'xl']);
+export const COLONNES = Object.freeze(['Inbox', 'Focus', 'Backlog', 'Ideas', 'Done']);
 
 // Le contrat (§2.5) ne fixe ni liste ni limite pour `sous_dossier` : ses valeurs
 // viennent de listes.rattachements de l'état. Borne proposée, contrôlée ici pour
