@@ -24,9 +24,6 @@ function routable(type, listes) {
  */
 export function obstacleValidation(item, listes) {
   if (!routable(item.type, listes)) return 'Type à choisir avant de valider : il n\'est jamais deviné.';
-  if (item.type === 'task' && item.categorie === commun.CATEGORIE_ATTENTE && !String(item.attend || '').trim()) {
-    return commun.COLONNE_ATTENTE + ' demande « En attente de ».';
-  }
   return null;
 }
 
@@ -37,7 +34,7 @@ export function parametresValidation(item) {
 
 /*
  * Paramètres d'une correction. saisie : {type, titre, rattachement, sous_dossier,
- * categorie, echeance, taille, attend, motif}. Comme au board, une valeur vide veut dire
+ * categorie, echeance, taille, responsable, attend, motif}. Comme au board, une valeur vide veut dire
  * « n'y touche pas » ; seul un rattachement retiré s'envoie, par `aucun`.
  * Les champs d'action ne partent que pour une action (le board les désactive ailleurs).
  */
@@ -57,7 +54,9 @@ export function parametresCorrection(item, s) {
     if (s.echeance && s.echeance !== item.echeance) p.echeance = s.echeance;
     if (s.taille && s.taille !== item.taille) p.taille = s.taille;
     const attend = String(s.attend || '').trim();
-    if (attend && attend !== item.attend) p.attend = attend;
+    if (s.responsable) p.responsable = s.responsable;
+    // Changer de responsable efface l'ancien nom : celui que le champ montre part avec lui.
+    if (attend && (attend !== item.attend || s.responsable)) p.attend = attend;
   }
   const motif = String(s.motif || '').trim();
   if (motif) p.motif = motif;
@@ -67,11 +66,6 @@ export function parametresCorrection(item, s) {
 /* Ce qui manque à une correction, ou null. */
 export function erreurCorrection(item, s, listes) {
   if (!s.type || !routable(s.type, listes)) return 'Choisis un type : il n\'est jamais deviné.';
-  if (s.type === 'task') {
-    const categorie = s.categorie || item.categorie;
-    const attend = String(s.attend || '').trim() || String(item.attend || '').trim();
-    if (categorie === commun.CATEGORIE_ATTENTE && !attend) return commun.COLONNE_ATTENTE + ' demande « En attente de ».';
-  }
   if (!String(s.titre || '').trim()) return 'Le nom ne peut pas être vide.';
   return null;
 }
@@ -160,29 +154,28 @@ function correction(item, listes, carte) {
   majSous();
   zone.appendChild(champSous);
 
-  // La rangée d'action : taille, échéance, catégorie, et qui l'on attend sous « On Hold ».
+  // La rangée d'action : taille, échéance, importance, responsable, et ce qu'elle attend.
   const action = n('div', '');
   const selTaille = commun.selecteur([{ valeur: '', libelle: '— inchangée' }]
     .concat((listes.tailles || []).map((t) => ({ valeur: t, libelle: commun.libelleTaille(t) }))), item.taille || '');
   const ech = commun.saisie('date', item.echeance || '');
   const selCat = commun.selecteur([{ valeur: '', libelle: '— inchangée' }]
-    .concat((listes.categories || []).map(([v, l]) => ({ valeur: v, libelle: l }))), item.categorie || '');
+    .concat(commun.categoriesDe(listes).map(([v, l]) => ({ valeur: v, libelle: l }))), item.categorie || '');
   const attend = commun.saisie('text', item.attend || '', { maxlength: '200', placeholder: 'qui (slug)', autocomplete: 'off' });
-  const champAttend = commun.champ('En attente de', attend);
+  const selResp = commun.champsDuLot4(listes)
+    ? commun.selecteur([{ valeur: '', libelle: '— inchangé' }].concat(commun.CHOIX_RESPONSABLE), '') : null;
   const lignes = n('div', 'ligne-champs');
   lignes.appendChild(commun.champ('Taille', selTaille));
   lignes.appendChild(commun.champ('Échéance', ech));
   action.appendChild(lignes);
-  action.appendChild(commun.champ('Catégorie', selCat));
-  action.appendChild(champAttend);
+  action.appendChild(commun.champ('Importance', selCat));
+  if (selResp) action.appendChild(commun.champ('Responsable', selResp));
+  action.appendChild(commun.champAttente(attend, selResp));
   zone.appendChild(action);
   function majAction() {
     action.hidden = selType.value !== 'task';
-    const cat = selCat.value || item.categorie;
-    champAttend.hidden = cat !== commun.CATEGORIE_ATTENTE;
   }
   selType.addEventListener('change', majAction);
-  selCat.addEventListener('change', majAction);
   majAction();
 
   const motif = commun.saisie('text', '', { maxlength: '2000', placeholder: 'ce qui n\'allait pas (facultatif)', autocomplete: 'off' });
@@ -194,7 +187,8 @@ function correction(item, listes, carte) {
 
   const saisieCourante = () => ({
     type: selType.value, titre: nom.value, rattachement: selRatt.value, sous_dossier: selSous ? selSous.value : '',
-    categorie: selCat.value, echeance: ech.value, taille: selTaille.value, attend: attend.value, motif: motif.value,
+    categorie: selCat.value, echeance: ech.value, taille: selTaille.value,
+    responsable: selResp ? selResp.value : '', attend: attend.value, motif: motif.value,
   });
 
   const gestes = n('div', 'gestes');

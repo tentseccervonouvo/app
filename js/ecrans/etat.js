@@ -11,6 +11,7 @@
  */
 
 import * as stockage from '../noyau/stockage.js';
+import * as envoi from '../noyau/envoi.js';
 import * as commun from './commun.js';
 
 const { n } = commun;
@@ -67,6 +68,23 @@ function texteEntree(e) {
   if (e.illisible) return 'illisible avec la clé de ce téléphone';
   const b = commun.texteBadge(e);
   return b ? b.texte : '';
+}
+
+const SITUATIONS = Object.freeze({
+  attente: 'en attente du Mac',
+  refuse: 'refusé par le Mac',
+  geste_refuse: 'le Mac a refusé sa capture : il ne partira pas',
+  sans_geste: 'sa capture n\'est plus sur ce téléphone : il ne partira pas',
+});
+
+/* Une ligne par fichier pas encore reçu ; `reste` dit s'il peut encore partir. */
+export function lignesFichiers(liste) {
+  return (liste || []).filter((f) => f.situation !== 'recu').map((f) => ({
+    id: f.id,
+    reste: f.situation === 'attente',
+    nom: f.nom || 'Fichier chiffré, lisible après déverrouillage',
+    texte: (SITUATIONS[f.situation] || '') + (f.motif ? ' : ' + f.motif : ''),
+  }));
 }
 
 /* ---------------------------------- Feuille ---------------------------------- */
@@ -259,6 +277,40 @@ export async function monter(conteneur, ctx) {
     if (arretee && e.id === arretee.id) li.appendChild(retrait(e, etat, ctx));
   }));
   corps.appendChild(n('div', 'petit muted', 'Les gestes partent quand l\'app est ouverte et en ligne : à l\'ouverture, au retour au premier plan, au retour du réseau. App fermée, rien ne part.'));
+
+  // Les fichiers en route vers le Mac (L4-16, partie 5) : rien à l'écran s'il n'y en a pas.
+  let fichiers = [];
+  try { fichiers = lignesFichiers(await envoi.liste()); } catch (err) { fichiers = []; }
+  if (hote !== conteneur) return;
+  if (fichiers.length) {
+    corps.appendChild(n('div', 'sec', 'Fichiers pour le Mac · ' + fichiers.length));
+    corps.appendChild(liste(fichiers, (li, f) => {
+      li.appendChild(n('span', '', f.nom));
+      li.appendChild(n('span', 'msg', f.texte));
+      // Seule une copie qui ne partira plus se retire ici : l'effacer est définitif.
+      if (!f.reste && !verrouille) {
+        const g = n('div', 'gestes');
+        let sur = false;
+        const b = commun.bouton('Effacer de ce téléphone', '', async () => {
+          if (!sur) { sur = true; b.textContent = 'Confirmer : effacer ce fichier'; return; }
+          await envoi.retirer(f.id);
+          ctx.annoncer('Fichier effacé de ce téléphone.');
+        });
+        g.appendChild(b);
+        li.appendChild(g);
+      }
+    }));
+    const essai = envoi.dernierEssai();
+    if (essai && essai.issue) corps.appendChild(n('div', 'petit muted', 'Dernier essai à ' + commun.heureLue(essai.quand) + ' : ' + envoi.ISSUES[essai.issue]));
+    if (!verrouille && fichiers.some((f) => f.reste)) {
+      const g = n('div', 'gestes');
+      g.appendChild(commun.bouton('Envoyer les fichiers maintenant', '', async () => {
+        const bilan = await envoi.envoyer();
+        ctx.annoncer(bilan.issue ? envoi.ISSUES[bilan.issue] : 'Aucun fichier à envoyer pour l\'instant.');
+      }));
+      corps.appendChild(g);
+    }
+  }
 
   corps.appendChild(n('div', 'sec', 'Envoyés, en attente du Mac · ' + s.envoyes.length));
   if (s.envoyes.length) corps.appendChild(liste(s.envoyes, (li, e) => {

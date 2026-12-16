@@ -112,6 +112,7 @@ function cheminsConnus() {
       ajouter(x.source);
     }
   }
+  if (Array.isArray(e.decisions)) e.decisions.forEach(ajouter);
   if (e.brief) ajouter(e.brief);
   if (e.journee && Array.isArray(e.journee.reunions)) e.journee.reunions.forEach(ajouter);
   return s;

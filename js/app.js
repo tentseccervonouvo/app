@@ -12,11 +12,13 @@ import * as stockage from './noyau/stockage.js';
 import * as coffre from './noyau/coffre.js';
 import * as file from './noyau/file.js';
 import * as etat from './noyau/etat.js';
+import * as envoi from './noyau/envoi.js';
 import * as commun from './ecrans/commun.js';
 import * as aujourdhui from './ecrans/aujourdhui.js';
 import * as inbox from './ecrans/inbox.js';
 import * as taches from './ecrans/taches.js';
 import * as agir from './ecrans/agir.js';
+import * as decisions from './ecrans/decisions.js';
 import * as capture from './ecrans/capture.js';
 import * as texteRecu from './ecrans/texte-recu.js';
 import * as feuilleEtat from './ecrans/etat.js';
@@ -26,8 +28,9 @@ import * as reglages from './ecrans/reglages.js';
 const ECRANS = {
   aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui' },
   inbox: { module: inbox, titre: 'Inbox' },
-  taches: { module: taches, titre: 'Tâches' },
+  taches: { module: taches, titre: 'Actions' },
   agir: { module: agir, titre: 'Agir' },
+  decisions: { module: decisions, titre: 'Décisions' },
   capture: { module: capture, titre: 'Capturer' },
   'texte-recu': { module: texteRecu, titre: 'Texte reçu' },
   reglages: { module: reglages, titre: 'Réglages' },
@@ -331,6 +334,7 @@ function brancherFile() {
   if (vie.branche) return;
   vie.branche = true;
   file.brancher();
+  envoi.brancher(file);
 }
 
 /* L'état du coffre après un changement, sans attendre : le noyau le dit à l'instant. */
@@ -448,6 +452,7 @@ async function demarrer() {
   coffre.surChangement((info) => { surCoffre(info); });
   etat.surChangement(() => { surEtat(); });
   file.surChangement(() => { rafraichirFile(); });
+  envoi.surChangement(() => { if (vie.feuilleOuverte) monterFeuille(); });
 
   if (vie.coffre === 'vide' && !recu) {
     history.replaceState(null, '', location.pathname + '#reglages');

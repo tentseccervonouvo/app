@@ -127,6 +127,7 @@ export async function etat() {
 async function viderProteges() {
   for (const m of MAGASINS_PROTEGES) await stockage.vider(m);
   await stockage.vider('file');
+  await stockage.viderFichiers();
   await stockage.retirer('reglages', 'arret_file');
   await stockage.retirer('reglages', CLE_SUSPENSION);
 }
@@ -342,6 +343,22 @@ export async function dechiffrer(enveloppe) {
   try {
     const clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: depuisBase64url(enveloppe.iv) }, ouvert.cle, depuisBase64url(enveloppe.chiffre));
     return JSON.parse(new TextDecoder().decode(clair));
+  } catch (_) {
+    return undefined;
+  }
+}
+
+/* Les mêmes, pour les octets d'un fichier : {iv, chiffre: Uint8Array}, sans passer par du texte. */
+export async function chiffrerOctets(octets) {
+  if (!ouvert) throw new CoffreFerme();
+  const iv = alea(12);
+  return { iv: versBase64url(iv), chiffre: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, ouvert.cle, octets)) };
+}
+
+export async function dechiffrerOctets(enveloppe) {
+  if (!ouvert) throw new CoffreFerme();
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: depuisBase64url(enveloppe.iv) }, ouvert.cle, enveloppe.chiffre));
   } catch (_) {
     return undefined;
   }

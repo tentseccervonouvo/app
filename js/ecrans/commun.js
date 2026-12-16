@@ -10,7 +10,7 @@
 import * as dom from '../noyau/dom.js';
 import * as liens from '../noyau/liens.js';
 import * as markdown from '../noyau/markdown.js';
-import { ACTIONS_CARTE, ACTIONS_DEMANDE } from '../noyau/geste.js';
+import { ACTIONS_DEMANDE, CATEGORIES, NOM_ACTION } from '../noyau/geste.js';
 import { DELAI_ANNULATION_MS as DELAI_ANNULATION } from '../noyau/config.js';
 
 /* --------------------------- Constantes reprises du code --------------------------- */
@@ -19,12 +19,13 @@ import { DELAI_ANNULATION_MS as DELAI_ANNULATION } from '../noyau/config.js';
 // sur le Mac, où se donne le créneau.
 export const TYPE_REUNION = 'meeting';
 
-// La catégorie qui exige « En attente de » (`assign_task` refuse `waiting` sans
-// `waiting_on`) et sa colonne au tableau (`kanban_add.BY_STATUS`).
-export const CATEGORIE_ATTENTE = 'waiting';
-export const COLONNE_ATTENTE = 'On Hold';
+// Les colonnes retirées au lot 4 et celle qui les remplace (`kanban_add.COLONNES_DISPARUES`).
+// Un état écrit avant la migration du tableau les porte encore : ses cartes restent lisibles.
+export const COLONNES_DISPARUES = Object.freeze({
+  Quick: 'backlog', 'Tâche courte': 'backlog', 'On Hold': 'backlog', 'Déléguer': 'p1',
+});
 
-// La colonne close, qui n'entre jamais dans « Expected today » (`taches.CLOSE`).
+// La colonne close, hors de toute vue par urgence ou par taille (`taches.CLOSE`).
 export const COLONNE_FAITE = 'Done';
 
 // La colonne des actions de moins de 5 minutes et son sous-titre (contrat du lot 2, §1 et
@@ -40,6 +41,8 @@ export const CHOIX_IA = '✦ IA';
 export const ETATS_CARTE_IA = Object.freeze({
   sans_action: 'action à choisir',
   en_file: 'en file',
+  en_file_mac: 'en attente du Mac',
+  question: 'question dans Sortie',
   a_valider: 'à valider dans Sortie',
   a_refaire: 'à refaire',
 });
@@ -123,6 +126,37 @@ export function libelleDe(paires, slug) {
     if (Array.isArray(paire) && paire[0] === slug) return String(paire[1]);
   }
   return slug == null ? '' : String(slug);
+}
+
+/* Les catégories à proposer : celles de l'état que ce téléphone sait envoyer. */
+export function categoriesDe(listes) {
+  return ((listes && listes.categories) || []).filter((p) => Array.isArray(p) && CATEGORIES.includes(p[0]));
+}
+
+/* Vrai si le Mac connaît le responsable et la taille d'une carte : son tableau a « Ideas ». */
+export function champsDuLot4(listes) {
+  return ((listes && listes.colonnes) || []).includes('Ideas');
+}
+
+export const CHOIX_RESPONSABLE = Object.freeze([
+  Object.freeze({ valeur: 'moi', libelle: 'Moi' }), Object.freeze({ valeur: 'delegue', libelle: 'Délégué' }),
+]);
+
+/* Le même champ du vault, sous le libellé qui dit son sens (`taches.LIBELLES_ATTENTE`). */
+export function libelleAttente(responsable) {
+  return responsable === 'delegue' ? 'Délégué à' : 'En attente de';
+}
+
+/*
+ * Le champ « En attente de », et son libellé qui suit le responsable choisi. `selResp` peut
+ * être null : un Mac pas à jour ne connaît pas le responsable.
+ */
+export function champAttente(saisieAttend, selResp) {
+  const bloc = champ(libelleAttente(selResp && selResp.value), saisieAttend);
+  if (selResp) {
+    selResp.addEventListener('change', () => { bloc.children[0].textContent = libelleAttente(selResp.value); });
+  }
+  return bloc;
 }
 
 export function libelleTaille(slug) {
@@ -224,10 +258,10 @@ export function libelleAction(etat, nom) {
   return String(nom || '');
 }
 
-/* Les actions qu'une carte confiée peut porter : [[slug, libellé]] ; [] avant le lot 3. */
+/* Les skills à qui une carte se confie, lues dans l'état : [[nom, libellé, lieu]] ; [] avant le lot 3. */
 export function actionsCarte(etat) {
   const l = etat && etat.listes && etat.listes.actions_ia;
-  return (Array.isArray(l) ? l : []).filter((p) => Array.isArray(p) && ACTIONS_CARTE.includes(p[0]));
+  return (Array.isArray(l) ? l : []).filter((p) => Array.isArray(p) && NOM_ACTION.test(p[0]));
 }
 
 /* ---------------------- La dernière passe (contrat du lot 3, §5 ; L3-24) ---------------------- */
@@ -282,12 +316,12 @@ export function decrireGeste(geste, etat) {
         ? 'Confier ' + nomCarte() + ' à l\'IA' + (p.action ? ' : ' + libelleDe(actionsCarte(etat), p.action) : '')
         : 'Reprendre ' + nomCarte();
     case 'valider_sortie':
-      return 'Valider ' + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle))
+      return (p.garder ? 'Garder ' : 'Valider ') + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle))
         + (p.type ? ' (' + (LIBELLES_TYPE_NOTE[p.type] || p.type) + ')' : '');
     case 'relancer_sortie':
     case 'ecarter_sortie':
     case 'ranger_resultat':
-      return LIBELLES_VERBE[geste.verbe] + ' ' + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle));
+      return (p.garder ? 'Garder' : LIBELLES_VERBE[geste.verbe]) + ' ' + guillemets(titreCible(etat, geste.cible && geste.cible.nature, cle));
     case 'demander_action': {
       const debut = [...String(p.texte || '').trim().split('\n')[0]];
       return 'Demander ' + libelleAction(etat, p.action)

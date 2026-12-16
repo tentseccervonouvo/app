@@ -14,7 +14,7 @@
  */
 'use strict';
 
-const VERSION = 'coquille-3';  // égale à VERSION de js/noyau/config.js
+const VERSION = 'coquille-4';  // égale à VERSION de js/noyau/config.js
 const CACHE = VERSION;
 const PREFIXE_CACHE = 'coquille-';
 
@@ -35,12 +35,15 @@ const FICHIERS = [
   './js/noyau/coffre.js',
   './js/noyau/github.js',
   './js/noyau/geste.js',
+  './js/noyau/creneau.js',
   './js/noyau/file.js',
   './js/noyau/etat.js',
   './js/noyau/partages.js',
   './js/noyau/markdown.js',
   './js/noyau/frontmatter.js',
   './js/noyau/liens.js',
+  './js/noyau/enveloppe.js',
+  './js/noyau/envoi.js',
   './js/ecrans/commun.js',
   './js/ecrans/aujourdhui.js',
   './js/ecrans/inbox.js',
@@ -48,6 +51,7 @@ const FICHIERS = [
   './js/ecrans/sortie.js',
   './js/ecrans/taches.js',
   './js/ecrans/agir.js',
+  './js/ecrans/decisions.js',
   './js/ecrans/capture.js',
   './js/ecrans/texte-recu.js',
   './js/ecrans/etat.js',

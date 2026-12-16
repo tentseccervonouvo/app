@@ -15,7 +15,7 @@ import * as commun from './commun.js';
 
 const { n } = commun;
 
-const LIBELLES_NATURE = Object.freeze({ text: 'Texte', note: 'Note', card: 'Action', classement: 'Classement', envoi: 'Envoi' });
+const LIBELLES_NATURE = Object.freeze({ text: 'Texte', note: 'Note', card: 'Action', classement: 'Classement', envoi: 'Envoi', 'mail-draft': 'Brouillon' });
 // Les natures dont l'effet reste dans le vault (contrat du lot 3, §1.2).
 const NATURES_TELEPHONE = Object.freeze(['text', 'note', 'card', 'classement']);
 // Le plafond que le Mac pose sur le corps d'un résultat (§5) : à cette longueur, il a pu couper.
@@ -79,7 +79,6 @@ function champsRetenus(c, p) {
   for (const k of ['type', 'rattachement', 'sous_dossier'].concat(CHAMPS_ACTION)) if (p[k] !== undefined) r[k] = p[k];
   if (p.aucun) r.rattachement = '';
   if (r.rattachement !== c.rattachement && p.sous_dossier === undefined) r.sous_dossier = '';
-  if (c.categorie === commun.CATEGORIE_ATTENTE && r.categorie !== commun.CATEGORIE_ATTENTE && p.attend === undefined) r.attend = '';
   return r;
 }
 
@@ -116,6 +115,45 @@ export function ligneEffet(x, p, listes) {
   const c = champsDe(x);
   const phrase = phraseDuMac(x, c, listes) === effet ? phraseDuMac(x, champsRetenus(c, p), listes) : null;
   return phrase ? 'Si tu valides : ' + phrase : CHANGEMENTS;
+}
+
+/*
+ * Garder un texte (contrat du lot 4, §3). `x.garder` porte le dossier que le Mac propose,
+ * celui de la carte ou de la source. Un état qui ne porte pas cette clé vient d'un Mac qui
+ * refuserait le geste : rien n'est alors proposé.
+ */
+export function peutGarder(x) {
+  return !!x.garder && typeof x.garder === 'object' && (x.genre === 'resultat' || x.nature === 'text') && verbesPour(x).length > 0;
+}
+
+/* Les paramètres de « Garder » : le dossier choisi, et le texte s'il a été corrigé. */
+export function parametresGarder(x, s) {
+  const p = { garder: true };
+  if (s.rattachement === 'aucun') p.aucun = true;
+  else if (s.rattachement) {
+    p.rattachement = s.rattachement;
+    if (s.sous_dossier) p.sous_dossier = s.sous_dossier;
+  }
+  const titre = String(s.titre || '').trim();
+  if (titre && titre !== x.titre) p.titre = titre;
+  if (s.corps !== undefined && s.corps !== String(x.corps || '')) p.corps = String(s.corps);
+  return p;
+}
+
+/* Ce qui manque pour garder, ou null. */
+export function obstacleGarder(x, s) {
+  if (s.titre !== undefined && !String(s.titre).trim()) return 'Le titre ne peut pas être vide.';
+  if (s.corps !== undefined && !String(s.corps).trim()) return 'Le texte ne peut pas être vide.';
+  return s.rattachement ? null : 'Choisis un dossier pour garder ce texte.';
+}
+
+/* La ligne d'effet de « Garder », mot pour mot celle d'`effet_garder`, scripts/sortie.py. */
+export function ligneGarder(p) {
+  const [famille, ...reste] = String(p.rattachement || '').split(':');
+  if (!p.aucun && !DOSSIER_FAMILLE[famille]) return 'Choisis un dossier pour garder ce texte.';
+  const dossier = p.aucun ? '20-notes'
+    : DOSSIER_FAMILLE[famille] + '/' + reste.join(':') + (p.sous_dossier ? '/' + p.sous_dossier : '');
+  return 'Le texte est gardé en note dans ' + dossier + ', avec un lien vers sa source.';
 }
 
 /* Ce que le formulaire d'une sortie montre, d'après sa nature. */
@@ -177,10 +215,8 @@ export function obstacleValidation(x, s) {
   const c = champsDe(x);
   const v = Object.assign({ titre: x.titre }, c, s || {});
   if (m.titre && !String(v.titre || '').trim()) return 'Le titre ne peut pas être vide.';
-  if (m.action && (v.categorie || c.categorie) === commun.CATEGORIE_ATTENTE && !String(v.attend || c.attend).trim()) {
-    return commun.COLONNE_ATTENTE + ' demande « En attente de ».';
-  }
   if (s && m.action && c.echeance && !v.echeance) return 'Retirer l\'échéance proposée se fait sur le Mac.';
+  if (s && m.action && c.attend && !String(v.attend || '').trim()) return 'Retirer l\'attente proposée se fait sur le Mac.';
   return null;
 }
 
@@ -200,7 +236,7 @@ export function grouper(liste) {
 
 let hote = null;
 let contexte = null;
-let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier' ou 'relancer'
+let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier', 'relancer' ou 'garder'
 let entreesCourantes = [];
 const deplies = new Set();         // résultats dépliés
 const textesEntiers = new Map();   // cle -> {empreinte, corps} : les textes lus en entier
@@ -400,24 +436,91 @@ function champsClassement(x, m, listes, zone) {
       .concat((listes.tailles || []).map((t) => ({ valeur: t, libelle: commun.libelleTaille(t) }))), c.taille);
     const echeance = commun.saisie('date', c.echeance);
     const categorie = commun.selecteur([{ valeur: '', libelle: c.categorie ? 'Inchangée' : 'À choisir' }]
-      .concat((listes.categories || []).map(([v, l]) => ({ valeur: v, libelle: l }))), c.categorie);
+      .concat(commun.categoriesDe(listes).map(([v, l]) => ({ valeur: v, libelle: l }))), c.categorie);
     const attend = commun.saisie('text', c.attend, { maxlength: String(LIMITES.attend), placeholder: 'qui (slug)', autocomplete: 'off' });
-    const champAttend = commun.champ('En attente de', attend);
     const rangee = n('div', 'ligne-champs');
     rangee.appendChild(commun.champ('Taille', taille));
     rangee.appendChild(commun.champ('Échéance', echeance));
     zone.appendChild(rangee);
-    zone.appendChild(commun.champ('Colonne', categorie));
-    zone.appendChild(champAttend);
-    const maj = () => { champAttend.hidden = (categorie.value || c.categorie) !== commun.CATEGORIE_ATTENTE; };
-    categorie.addEventListener('change', maj);
-    maj();
+    zone.appendChild(commun.champ('Importance', categorie));
+    zone.appendChild(commun.champAttente(attend, null));
     lire.taille = () => taille.value;
     lire.echeance = () => echeance.value;
     lire.categorie = () => categorie.value;
-    lire.attend = () => (champAttend.hidden ? '' : attend.value);
+    lire.attend = () => attend.value;
   }
   return lire;
+}
+
+/*
+ * Le formulaire de « Garder » : le titre et le texte d'une proposition, le dossier, et ce
+ * qui se passera. Un résultat ne se corrige pas, un texte coupé non plus : le Mac range
+ * alors le texte entier du fichier.
+ */
+function formulaireGarder(x, listes) {
+  const zone = n('div', 'correction');
+  const lire = {};
+  if (x.genre !== 'resultat') {
+    const titre = commun.saisie('text', x.titre, { maxlength: String(LIMITES.titre), autocomplete: 'off' });
+    zone.appendChild(commun.champ('Titre', titre));
+    lire.titre = () => titre.value;
+    if (!tronque(x)) {
+      const corps = document.createElement('textarea');
+      corps.className = 'long';
+      corps.maxLength = LIMITES.corps;
+      corps.value = String(x.corps || '');
+      const depart = corps.value;
+      zone.appendChild(commun.champ('Texte', corps));
+      lire.corps = () => (corps.value === depart ? String(x.corps || '') : corps.value);
+    }
+  }
+  const propose = String(x.garder.rattachement || '');
+  const opts = [{ valeur: '', libelle: 'À choisir' }, { valeur: 'aucun', libelle: 'Aucun dossier ne convient' }]
+    .concat((listes.rattachements || []).map((r) => ({ valeur: r.valeur, libelle: r.libelle })));
+  // Un dossier archivé depuis n'est plus proposable : le Mac le refuserait.
+  const dossier = commun.selecteur(opts, opts.some((o) => o.valeur === propose) ? propose : '');
+  zone.appendChild(commun.champ('Dossier', dossier));
+  lire.rattachement = () => dossier.value;
+  const place = n('div', '');
+  let sous = null;
+  const maj = () => {
+    while (place.firstChild) place.removeChild(place.firstChild);
+    const connus = commun.sousDossiersDe(listes, dossier.value);
+    const voulu = dossier.value === propose && connus.includes(x.garder.sous_dossier) ? x.garder.sous_dossier : '';
+    sous = commun.selecteur([{ valeur: '', libelle: 'Racine du dossier' }].concat(connus.map((v) => ({ valeur: v, libelle: v }))), voulu);
+    place.appendChild(commun.champ('Sous-dossier', sous));
+    place.hidden = !connus.length;
+  };
+  dossier.addEventListener('change', maj);
+  maj();
+  zone.appendChild(place);
+  lire.sous_dossier = () => sous.value;
+  const saisie = () => {
+    const s = {};
+    for (const [nom, f] of Object.entries(lire)) s[nom] = f();
+    return s;
+  };
+  const ligne = n('div', 'consequence');
+  const dire = () => { ligne.textContent = ligneGarder(parametresGarder(x, saisie())); };
+  for (const evenement of ['input', 'change']) zone.addEventListener(evenement, dire);
+  dire();
+  zone.appendChild(ligne);
+  const erreur = n('p', 'erreur');
+  erreur.hidden = true;
+  zone.appendChild(erreur);
+  const g = n('div', 'gestes');
+  g.appendChild(commun.bouton('Fermer', 'discret', fermer));
+  g.appendChild(commun.bouton('Garder', 'primary', async () => {
+    const s = saisie();
+    const obstacle = obstacleGarder(x, s);
+    erreur.hidden = !obstacle;
+    erreur.textContent = obstacle || '';
+    if (obstacle) return;
+    const verbe = x.genre === 'resultat' ? 'ranger_resultat' : 'valider_sortie';
+    if (await mettreEnFile(x, verbe, parametresGarder(x, s), 'Gardé « ' + x.titre + ' »')) await fermer();
+  }));
+  zone.appendChild(g);
+  return zone;
 }
 
 /* Rend {zone, saisie} : le formulaire, et ce qu'il porte au moment de l'appel. */
@@ -454,7 +557,8 @@ function formulaireModification(x, listes) {
   if (x.nature === 'text') {
     g.appendChild(commun.bouton('Copier', 'primary', () => commun.copier(contexte, lire.corps())));
     zone.appendChild(g);
-    zone.appendChild(n('p', 'aide', 'Ta version sert à la copie : elle n\'est pas gardée dans le vault.'));
+    zone.appendChild(n('p', 'aide', 'Ta version sert à la copie : elle n\'est pas gardée dans le vault.'
+      + (peutGarder(x) ? ' Pour la ranger, passe par « Garder… ».' : '')));
     return { zone, saisie };
   }
   g.appendChild(commun.bouton('Valider', 'primary valider', async () => {
@@ -471,6 +575,7 @@ function formulaireModification(x, listes) {
 
 function boutons(x) {
   const g = n('div', 'gestes');
+  if (peutGarder(x)) g.appendChild(commun.bouton('Garder…', '', () => ouvrir(x, 'garder')));
   if (x.genre === 'resultat') {
     g.appendChild(commun.bouton('Ranger', 'primary', () => mettreEnFile(x, 'ranger_resultat', {}, 'Rangé « ' + x.titre + ' »')));
     return g;
@@ -491,6 +596,21 @@ function boutons(x) {
     return mettreEnFile(x, 'valider_sortie', parametresValidation(x, { type: typeRetenu(x) }), annonceValidee(x));
   }));
   return g;
+}
+
+/* Un brouillon de mail se copie ici et se crée sur le Mac (L4-16, partie 8). */
+function brouillonMail(x) {
+  const c = x.champs && typeof x.champs === 'object' ? x.champs : {};
+  const zone = n('div', '');
+  zone.appendChild(n('div', 'petit', 'À : ' + String(c.destinataire || 'à compléter')));
+  zone.appendChild(n('div', 'petit', 'Objet : ' + String(c.objet || '')));
+  const texte = texteACopier(x);
+  if (texte !== null) {
+    const g = n('div', 'gestes');
+    g.appendChild(commun.bouton('Copier', '', () => commun.copier(contexte, texte)));
+    zone.appendChild(g);
+  }
+  return zone;
 }
 
 /* Note ou Décision, sur la carte elle-même : le choix vaut pour « Valider » et pour le formulaire. */
@@ -526,7 +646,7 @@ function carteDe(x, etat) {
     carte.appendChild(pli);
   } else {
     if (enForme !== 'modifier') carte.appendChild(resume(x, listes));
-    if (enForme !== 'modifier' || !champsModifiables(x).corps) carte.appendChild(corpsDe(x));
+    if ((enForme !== 'modifier' && enForme !== 'garder') || !champsModifiables(x).corps) carte.appendChild(corpsDe(x));
   }
   if (!enForme) carte.appendChild(source(x));
   // Un geste en route dit lui-même ce qu'il porte, même après un redémarrage hors réseau.
@@ -540,7 +660,8 @@ function carteDe(x, etat) {
   const dire = () => {
     const s = forme ? forme.saisie() : { type: typeRetenu(x) };
     const bloquee = !fait && obstacleValidation(x, s) !== null;
-    ligne.textContent = bloquee ? '' : ligneEffet(x, fait ? envoye : parametresValidation(x, s), listes);
+    if (envoye.garder) ligne.textContent = 'Si tu gardes : ' + ligneGarder(envoye);
+    else ligne.textContent = bloquee || enForme === 'garder' ? '' : ligneEffet(x, fait ? envoye : parametresValidation(x, s), listes);
     ligne.hidden = !ligne.textContent;
   };
   dire();
@@ -550,6 +671,7 @@ function carteDe(x, etat) {
   for (const badge of commun.noeudsBadges(entreesCourantes, cibleDe(x).nature, x.cle)) carte.appendChild(badge);
 
   if (aValiderSurMac(x)) {
+    if (x.nature === 'mail-draft' && x.a_refaire !== true) carte.appendChild(brouillonMail(x));
     carte.appendChild(n('div', 'mac', '⌂ ' + commun.A_VALIDER_SUR_MAC));
   } else if (x.a_refaire === true) {
     carte.appendChild(n('p', 'aide', 'En préparation : une passe la refait avec ta consigne.'));
@@ -558,6 +680,7 @@ function carteDe(x, etat) {
   } else if (!fait) {
     if (forme) carte.appendChild(forme.zone);
     else if (enForme === 'relancer') carte.appendChild(formulaireRelance(x));
+    else if (enForme === 'garder' && peutGarder(x)) carte.appendChild(formulaireGarder(x, listes));
     else carte.appendChild(boutons(x));
   }
   return carte;

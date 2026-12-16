@@ -9,9 +9,12 @@
  * `notes` et `brouillons` passent par coffre.ecrireProtege, `file` par file.js.
  * Une écriture en clair dans l'un d'eux est refusée ici, pour qu'aucun
  * chemin ne l'écrive par mégarde.
+ *
+ * Une seconde base, `coquille-fichiers`, garde les fichiers en attente du Mac
+ * (envoi.js) : trois magasins, tous chiffrés, de clé `id`.
  */
 
-import { BASE_IDB, VERSION_IDB, MAGASINS } from './config.js';
+import { BASE_IDB, VERSION_IDB, MAGASINS, BASE_FICHIERS, VERSION_FICHIERS, MAGASINS_FICHIERS } from './config.js';
 
 let ouverture = null;
 
@@ -48,7 +51,11 @@ function verifierMagasin(magasin) {
 
 async function transaction(magasin, mode, fn) {
   verifierMagasin(magasin);
-  const db = await ouvrir();
+  return menee(await ouvrir(), magasin, mode, fn);
+}
+
+/* Une requête dans sa transaction : résolue quand tout est écrit, pas avant. */
+function menee(db, magasin, mode, fn) {
   return new Promise((ok, ko) => {
     const tx = db.transaction(magasin, mode);
     const req = fn(tx.objectStore(magasin));
@@ -82,6 +89,59 @@ export async function retirer(magasin, cle) {
 
 export async function vider(magasin) {
   await transaction(magasin, 'readwrite', (st) => st.clear());
+}
+
+/* ------------------------- Les fichiers en attente du Mac ------------------------- */
+
+let ouvertureFichiers = null;
+
+function ouvrirFichiers() {
+  if (ouvertureFichiers) return ouvertureFichiers;
+  ouvertureFichiers = new Promise((ok, ko) => {
+    const req = indexedDB.open(BASE_FICHIERS, VERSION_FICHIERS);
+    req.onupgradeneeded = () => {
+      for (const nom of MAGASINS_FICHIERS) {
+        if (!req.result.objectStoreNames.contains(nom)) req.result.createObjectStore(nom, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => { db.close(); ouvertureFichiers = null; };
+      ok(db);
+    };
+    req.onerror = () => { ouvertureFichiers = null; ko(req.error); };
+    req.onblocked = () => { ouvertureFichiers = null; ko(new Error('base des fichiers bloquée par un autre onglet')); };
+  });
+  return ouvertureFichiers;
+}
+
+async function transactionFichiers(magasin, mode, fn) {
+  if (!MAGASINS_FICHIERS.includes(magasin)) throw new Error('magasin inconnu : ' + magasin);
+  return menee(await ouvrirFichiers(), magasin, mode, fn);
+}
+
+export function lireFichier(magasin, id) {
+  return transactionFichiers(magasin, 'readonly', (st) => st.get(id));
+}
+
+export async function toutFichiers(magasin) {
+  const r = await transactionFichiers(magasin, 'readonly', (st) => st.getAll());
+  return Array.isArray(r) ? r : [];
+}
+
+/* Du chiffré seulement : `chiffre` est un texte, ou des octets dans le magasin `octets`. */
+export async function ecrireFichier(magasin, objet) {
+  const attendu = magasin === 'octets' ? objet && objet.chiffre instanceof Uint8Array : objet && typeof objet.chiffre === 'string';
+  if (!attendu || typeof objet.iv !== 'string') throw new Error('magasin chiffré : écriture en clair refusée (' + magasin + ')');
+  await transactionFichiers(magasin, 'readwrite', (st) => st.put(objet));
+}
+
+export async function retirerFichier(magasin, id) {
+  await transactionFichiers(magasin, 'readwrite', (st) => st.delete(id));
+}
+
+export async function viderFichiers() {
+  for (const nom of MAGASINS_FICHIERS) await transactionFichiers(nom, 'readwrite', (st) => st.clear());
 }
 
 /*

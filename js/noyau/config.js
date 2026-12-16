@@ -6,7 +6,7 @@
  */
 
 // Égale au nom du cache de sw.js : les deux se changent ensemble à chaque publication.
-export const VERSION = 'coquille-3';
+export const VERSION = 'coquille-4';
 
 export const API = 'https://api.github.com';
 export const VERSION_API_GITHUB = '2022-11-28';
@@ -31,6 +31,16 @@ export const MAGASINS = Object.freeze({
   partages: 'id',
   brouillons: 'cle',
 });
+
+// Les fichiers d'une capture, en route vers le Mac (L4-16, partie 5). Une base à part : le
+// service worker n'en a pas l'usage, et celle de l'app ne change pas de version.
+export const BASE_FICHIERS = 'coquille-fichiers';
+export const VERSION_FICHIERS = 1;
+export const MAGASINS_FICHIERS = Object.freeze(['acces', 'fiches', 'octets']);
+// Les bornes de scripts/upload.py, et les formats que le Mac reçoit et sait traiter.
+export const LIMITES_FICHIERS = Object.freeze({ nombre: 8, octets: 50 * 1048576, total: 120 * 1048576, nom: 200 });
+export const EXTENSIONS_FICHIERS = Object.freeze(['.m4a', '.mp3', '.wav', '.opus', '.jpg', '.jpeg', '.png', '.heic', '.webp',
+  '.pdf', '.txt', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx']);
 
 export const CHEMIN_ETAT = '_index/app-state.json';
 export const DOSSIER_GESTES = 'gestes';

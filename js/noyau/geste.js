@@ -10,7 +10,7 @@
  * n'est pas un type de classement admis depuis le téléphone (L1-03).
  */
 
-import { DOSSIER_GESTES, LIMITES } from './config.js';
+import { DOSSIER_GESTES, LIMITES, LIMITES_FICHIERS, EXTENSIONS_FICHIERS } from './config.js';
 
 export const VERSION_GESTE = 1;
 export const TAILLE_MAX_OCTETS = 1048576;
@@ -28,11 +28,13 @@ const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'cap
 const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
 // Ce que devient une proposition de nature `note` (`p_type`, contrat du lot 3, §1.1).
 export const TYPES_NOTE = Object.freeze(['note', 'decision']);
-// 2026-12-15, lot 2 : `express` est la colonne des actions de moins de 5 minutes, `courte`
-// celle de « Tâche courte », l'ancienne « Quick ».
-const CATEGORIES = Object.freeze(['backlog', 'courte', 'delegue', 'express', 'p1', 'waiting']);
+// Lot 4 (docs/app-v2/lot4-conception.md, §1) : une colonne ne dit que l'importance. La taille,
+// l'attente et le responsable sont des champs de la carte.
+export const CATEGORIES = Object.freeze(['backlog', 'express', 'idee', 'p1']);
+// Confier à l'IA demande une action : c'est le verbe `assigner`, pas cette liste.
+const RESPONSABLES = Object.freeze(['moi', 'delegue']);
 const TAILLES = Object.freeze(['s', 'm', 'l', 'xl']);
-const COLONNES = Object.freeze(['Inbox', 'Express', 'Tâche courte', 'On Hold', 'Focus', 'Déléguer', 'Backlog', 'Done']);
+export const COLONNES = Object.freeze(['Inbox', 'Express', 'Focus', 'Backlog', 'Ideas', 'Done']);
 
 // Le contrat (§2.5) ne fixe ni liste ni limite pour `sous_dossier` : ses valeurs
 // viennent de listes.rattachements de l'état. Borne proposée, contrôlée ici pour
@@ -41,14 +43,17 @@ const LIMITE_SOUS_DOSSIER = 120;
 // Le chemin d'une note donnée en source : borne proposée, pour la même raison.
 const LIMITE_CHEMIN = 500;
 
-// Contrat du lot 3, §2 : les actions qu'une demande peut nommer, et celles qu'une carte
-// confiée à l'IA peut porter. Les suivantes entrent avec leur skill, au lot 4.
-export const ACTIONS_DEMANDE = Object.freeze(['journal', 'brief']);
-export const ACTIONS_CARTE = Object.freeze(['brief']);
+// Contrat du lot 3, §2 : les actions qu'une demande peut nommer.
+export const ACTIONS_DEMANDE = Object.freeze(['journal', 'brief', 'repas', 'cadeaux']);
+// Celles qui n'ont pas de sens sans texte : TEXTE_OBLIGATOIRE, scripts/skill_request.py.
+export const DEMANDES_AVEC_TEXTE = Object.freeze(['journal', 'cadeaux']);
+// Contrat du lot 4, §2 : une carte se confie avec toute skill que le Mac liste. Ce téléphone
+// contrôle la forme du nom (validate_frontmatter.NOM_ACTION), le Mac contrôle la liste.
+export const NOM_ACTION = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /*
  * type : 'choix' (valeurs), 'texte', 'chemin' (relatif, sans « .. », sans « / » en
- * tête, sans « \\ »), 'date', 'rattachement', 'booleen'.
+ * tête, sans « \\ »), 'date', 'rattachement', 'booleen', 'nom' (celui d'une skill).
  * limite : en caractères (points de code, comme len() en Python).
  * nonVide : une chaîne faite de blancs est refusée.
  * vide : la chaîne vide est admise et veut dire « retire » (modifier_carte).
@@ -60,6 +65,11 @@ export const PARAMETRES = Object.freeze({
     type: P('choix', true, { valeurs: TYPES_CAPTURE }),
     titre: P('texte', true, { limite: LIMITES.titre, nonVide: true }),
     corps: P('texte', false, { limite: LIMITES.corps }),
+    // Le créneau d'une capture « Calendar », affiché avant l'envoi (L4-16).
+    debut: P('creneau', false),
+    fin: P('creneau', false),
+    // Ce que le Mac attend du récepteur, jamais les octets (L4-16, partie 5).
+    fichiers: P('fichiers', false),
   }),
   valider_classement: Object.freeze({
     type: P('choix', true, { valeurs: TYPES_CLASSEMENT_PWA }),
@@ -71,6 +81,7 @@ export const PARAMETRES = Object.freeze({
     echeance: P('date', false),
     taille: P('choix', false, { valeurs: TAILLES }),
     attend: P('texte', false, { limite: LIMITES.attend }),
+    responsable: P('choix', false, { valeurs: RESPONSABLES }),
     motif: P('texte', false, { limite: LIMITES.motif }),
   }),
   ecarter: Object.freeze({
@@ -88,18 +99,21 @@ export const PARAMETRES = Object.freeze({
     echeance: P('date', false),
     taille: P('choix', false, { valeurs: TAILLES }),
     attend: P('texte', false, { limite: LIMITES.attend }),
+    responsable: P('choix', false, { valeurs: RESPONSABLES }),
   }),
   modifier_carte: Object.freeze({
     titre: P('texte', false, { limite: LIMITES.titre, nonVide: true }),
     echeance: P('date', false, { vide: true }),
     attend: P('texte', false, { limite: LIMITES.attend, vide: true }),
+    taille: P('choix', false, { valeurs: TAILLES, vide: true }),
+    responsable: P('choix', false, { valeurs: RESPONSABLES }),
   }),
   // Un booléen, obligatoire : `true` confie la carte à l'IA, `false` la reprend. Le geste
   // ne nomme personne, ce fichier non plus (contrat du lot 2, §3). Confier demande une
   // action, reprendre n'en admet pas (contrat du lot 3, §2 ; regleDuVerbe).
   assigner: Object.freeze({
     ia: P('booleen', true),
-    action: P('choix', false, { valeurs: ACTIONS_CARTE }),
+    action: P('nom', false),
     consigne: P('texte', false, { limite: LIMITES.consigne_carte }),
   }),
   // Les champs admis dépendent de la nature de la proposition : l'écran n'envoie que ceux
@@ -115,6 +129,8 @@ export const PARAMETRES = Object.freeze({
     echeance: P('date', false),
     taille: P('choix', false, { valeurs: TAILLES }),
     attend: P('texte', false, { limite: LIMITES.attend }),
+    // Lot 4, §3 : ranger un texte comme note, au dossier que le geste nomme.
+    garder: P('booleen', false),
   }),
   relancer_sortie: Object.freeze({
     consigne: P('texte', true, { limite: LIMITES.consigne, nonVide: true }),
@@ -122,7 +138,13 @@ export const PARAMETRES = Object.freeze({
   ecarter_sortie: Object.freeze({
     motif: P('texte', false, { limite: LIMITES.motif }),
   }),
-  ranger_resultat: Object.freeze({}),
+  // Sans paramètre, le résultat est archivé ; avec `garder`, il devient d'abord une note.
+  ranger_resultat: Object.freeze({
+    garder: P('booleen', false),
+    rattachement: P('rattachement', false),
+    aucun: P('booleen', false),
+    sous_dossier: P('chemin', false, { limite: LIMITE_SOUS_DOSSIER }),
+  }),
   demander_action: Object.freeze({
     action: P('choix', true, { valeurs: ACTIONS_DEMANDE }),
     texte: P('texte', false, { limite: LIMITES.texte_action }),
@@ -177,7 +199,28 @@ function dateValide(s) {
 
 function refus(nom) { return new GesteInvalide('parametres', 'paramètre refusé : ' + nom, nom); }
 
+/* La forme du contrat du lot 4, §5 : de 1 à 8 objets {nom, taille, sha256}, sans doublon. */
+function fichiersValides(v) {
+  if (!Array.isArray(v) || !v.length || v.length > LIMITES_FICHIERS.nombre) return false;
+  const vus = new Set();
+  let total = 0;
+  for (const f of v) {
+    if (!f || typeof f !== 'object' || Object.keys(f).sort().join(',') !== 'nom,sha256,taille') return false;
+    if (typeof f.nom !== 'string' || !f.nom || longueur(f.nom) > LIMITES_FICHIERS.nom || /[\n\t]/.test(f.nom) || CONTROLE.test(f.nom)) return false;
+    if (!EXTENSIONS_FICHIERS.some((e) => f.nom.toLowerCase().endsWith(e))) return false;
+    if (!Number.isInteger(f.taille) || f.taille < 1 || f.taille > LIMITES_FICHIERS.octets) return false;
+    if (!/^[0-9a-f]{64}$/.test(f.sha256) || vus.has(f.sha256)) return false;
+    vus.add(f.sha256);
+    total += f.taille;
+  }
+  return total <= LIMITES_FICHIERS.total;
+}
+
 function verifierValeur(nom, regle, v) {
+  if (regle.type === 'fichiers') {
+    if (!fichiersValides(v)) throw refus(nom);
+    return;
+  }
   if (regle.type === 'booleen') {
     if (typeof v !== 'boolean') throw refus(nom);
     return;
@@ -189,8 +232,14 @@ function verifierValeur(nom, regle, v) {
     case 'choix':
       if (!regle.valeurs.includes(v)) throw refus(nom);
       return;
+    case 'nom':
+      if (!NOM_ACTION.test(v)) throw refus(nom);
+      return;
     case 'date':
       if (!dateValide(v)) throw refus(nom);
+      return;
+    case 'creneau':
+      if (!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(v) || !dateValide(v.slice(0, 10))) throw refus(nom);
       return;
     case 'rattachement':
       if (!RATTACHEMENT.test(v)) throw refus(nom);
@@ -239,13 +288,21 @@ function parametresPropres(verbe, parametres) {
 
 /* Les règles qui lient deux paramètres d'un même verbe (contrat du lot 3, §2). */
 function regleDuVerbe(verbe, p) {
+  if (verbe === 'capturer' && (p.debut !== undefined || p.fin !== undefined)) {
+    if (p.type !== 'meeting' || p.debut === undefined) throw refus('debut');
+    if (p.fin === undefined || p.fin <= p.debut) throw refus('fin');
+  }
   if (verbe === 'assigner') {
     if (p.ia && p.action === undefined) throw new GesteInvalide('parametres', 'choisir une action', 'action');
     if (!p.ia && p.action !== undefined) throw refus('action');
     if (!p.ia && p.consigne !== undefined) throw refus('consigne');
   }
-  if (verbe === 'demander_action' && p.action === 'journal' && !String(p.texte || '').trim()) throw refus('texte');
-  if (verbe === 'valider_sortie' && p.aucun === true && p.rattachement !== undefined) throw refus('rattachement');
+  if (verbe === 'demander_action' && DEMANDES_AVEC_TEXTE.includes(p.action) && !String(p.texte || '').trim()) throw refus('texte');
+  if (verbe === 'valider_sortie' || verbe === 'ranger_resultat') {
+    if (p.aucun === true && p.rattachement !== undefined) throw refus('rattachement');
+    if (p.garder === true && p.aucun !== true && p.rattachement === undefined) throw refus('garder');
+  }
+  if (verbe === 'ranger_resultat' && p.garder !== true && Object.keys(p).length) throw refus('garder');
   // `type` ne vaut que pour une note. La cible ne dit pas la nature de la proposition : ici,
   // seul se voit un champ qu'une note n'admet pas ; l'écran refuse les autres natures.
   if (verbe === 'valider_sortie' && p.type !== undefined

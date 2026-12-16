@@ -14,7 +14,9 @@
 import * as config from '../noyau/config.js';
 import { icone } from '../noyau/dom.js';
 import * as stockage from '../noyau/stockage.js';
+import * as envoi from '../noyau/envoi.js';
 import * as commun from './commun.js';
+import { fichiersDuMac } from './capture.js';
 
 const { n } = commun;
 
@@ -76,12 +78,13 @@ export function argumentsInstallation(s) {
 }
 
 /* La mise en garde avant « Oublier les jetons », d'après le nombre de gestes en file. */
-export function texteOubli(nbEnFile) {
+export function texteOubli(nbEnFile, nbFichiers = 0) {
   const nb = Number(nbEnFile) || 0;
   const perte = !nb
     ? 'Aucun geste n\'attend de partir.'
     : nb + (nb > 1 ? ' gestes ne sont pas encore partis : ils seront perdus.' : ' geste n\'est pas encore parti : il sera perdu.');
-  return perte + ' Confirme pour tout effacer sur ce téléphone.';
+  const fichiers = !nbFichiers ? '' : nbFichiers === 1 ? ' Un fichier n\'est pas arrivé au Mac : sa copie sera perdue.' : ' ' + nbFichiers + ' fichiers ne sont pas arrivés au Mac : leurs copies seront perdues.';
+  return perte + fichiers + ' Confirme pour tout effacer sur ce téléphone.';
 }
 
 /* ---------------------------------- Écran ---------------------------------- */
@@ -309,13 +312,52 @@ function oubli(conteneur, ctx) {
     }
     let entrees = [];
     try { entrees = (await ctx.file.entrees()) || []; } catch (err) { entrees = []; }
-    avis.textContent = texteOubli(entrees.filter((e) => e && e.etat === 'en_file').length);
+    let fichiers = [];
+    try { fichiers = await envoi.liste(); } catch (err) { fichiers = []; }
+    avis.textContent = texteOubli(entrees.filter((e) => e && e.etat === 'en_file').length, fichiers.filter((f) => f.situation !== 'recu').length);
     avis.hidden = false;
     confirmer.hidden = false;
   }));
   g.appendChild(confirmer);
   conteneur.appendChild(avis);
   conteneur.appendChild(g);
+}
+
+/* L'adresse et la clé du Mac (L4-16, partie 5). « Tester » se touche : c'est là que Chrome
+   demande l'accès au réseau local. */
+async function envoiAuMac(conteneur, ctx) {
+  let connue = '';
+  try { connue = await envoi.adresse(); } catch (err) { connue = ''; }
+  if (hote !== conteneur) return;
+  conteneur.appendChild(n('div', 'sec', 'Fichiers vers le Mac'));
+  conteneur.appendChild(n('p', 'aide', 'L\'adresse et la clé que le Mac affiche. La clé est chiffrée par le coffre et ne se relit pas ici.'));
+  const adresse = texteLibre('adresse affichée par le Mac');
+  adresse.value = connue;
+  const cle = secret(connue ? 'laisser vide pour garder la clé' : '52 lettres et chiffres');
+  conteneur.appendChild(commun.champ('Adresse du Mac', adresse));
+  conteneur.appendChild(commun.champ('Clé du Mac', cle));
+  const dit = n('p', 'petit', '');
+  dit.setAttribute('role', 'status');
+  const g = n('div', 'gestes');
+  g.appendChild(commun.bouton('Enregistrer', '', async () => {
+    const saisie = cle.value;
+    cle.value = '';
+    try {
+      dit.textContent = (await envoi.configurer(adresse.value, saisie)) || 'Adresse et clé enregistrées. Touche « Tester ».';
+    } catch (err) {
+      dit.textContent = 'Non enregistré : ' + commun.messageErreur(err);
+    }
+  }));
+  g.appendChild(commun.bouton('Tester', '', async () => {
+    dit.textContent = 'Essai en cours…';
+    try {
+      dit.textContent = envoi.ISSUES[await envoi.tester()];
+    } catch (err) {
+      dit.textContent = 'Essai impossible : ' + commun.messageErreur(err);
+    }
+  }));
+  conteneur.appendChild(g);
+  conteneur.appendChild(dit);
 }
 
 async function reglages(conteneur, ctx) {
@@ -327,6 +369,10 @@ async function reglages(conteneur, ctx) {
 
   conteneur.appendChild(n('div', 'sec', 'Empreinte'));
   await proposerEmpreinte(conteneur, ctx);
+
+  const courant = ctx.etat && ctx.etat.courant ? ctx.etat.courant() : null;
+  if (courant && fichiersDuMac(courant.etat)) await envoiAuMac(conteneur, ctx);
+  if (hote !== conteneur) return;
 
   conteneur.appendChild(n('div', 'sec', 'Expiration des jetons'));
   let exp = null;
