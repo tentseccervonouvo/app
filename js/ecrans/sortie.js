@@ -23,6 +23,8 @@ const PLAFOND_RESULTAT = 20000;
 const CHAMPS_ACTION = Object.freeze(['categorie', 'echeance', 'taille', 'attend']);
 // Le dossier de chaque famille : FAMILIES, scripts/assign_task.py.
 const DOSSIER_FAMILLE = Object.freeze({ project: '30-projects', area: '40-areas', resource: '50-resources' });
+// DEVENIR, scripts/sortie.py.
+const DEVENIR = Object.freeze({ task: 'une action', note: 'une note', decision: 'une décision' });
 export const CHANGEMENTS = 'Tes changements seront appliqués à la validation.';
 
 /* ------------------------------ Fonctions pures ------------------------------ */
@@ -60,6 +62,12 @@ export function tronque(x) {
   return x.corps_tronque === true || (x.genre === 'resultat' && [...String(x.corps || '')].length >= PLAFOND_RESULTAT);
 }
 
+/* Les types entre lesquels choisir sur cette carte ; [] quand elle n'en admet pas. */
+export function typesPour(x) {
+  if (x.nature === 'note') return geste.TYPES_NOTE;
+  return x.nature === 'classement' ? geste.TYPES_RANGEE : [];
+}
+
 /* Les champs d'une sortie, une absence valant '' et « aucun » aussi (contrat du lot 3, §1.1). */
 export function champsDe(x) {
   const c = x.champs && typeof x.champs === 'object' ? x.champs : {};
@@ -68,8 +76,9 @@ export function champsDe(x) {
   return {
     rattachement, sous_dossier: s('sous_dossier'), categorie: s('categorie'),
     echeance: s('echeance'), taille: s('taille'), attend: s('attend'),
-    // '' hors d'une note, et tant que le Mac n'écrit pas cette clé : aucun choix n'est montré.
-    type: x.nature === 'note' && geste.TYPES_NOTE.includes(c.type) ? c.type : '',
+    // Le type à créer, ou celui de la capture classée. '' ailleurs, et tant que le Mac
+    // n'écrit pas cette clé : aucun choix n'est montré.
+    type: typesPour(x).includes(c.type) ? c.type : '',
   };
 }
 
@@ -78,6 +87,8 @@ function champsRetenus(c, p) {
   const r = Object.assign({}, c);
   for (const k of ['type', 'rattachement', 'sous_dossier'].concat(CHAMPS_ACTION)) if (p[k] !== undefined) r[k] = p[k];
   if (p.aucun) r.rattachement = '';
+  // Ce qui n'est plus une action n'a ni colonne, ni taille, ni échéance.
+  if (r.type !== c.type && r.type !== 'task') for (const k of CHAMPS_ACTION) r[k] = '';
   if (r.rattachement !== c.rattachement && p.sous_dossier === undefined) r.sous_dossier = '';
   return r;
 }
@@ -96,6 +107,7 @@ function phraseDuMac(x, c, listes) {
   if (x.nature === 'card') return 'Une action est créée en « ' + (colonne || 'Inbox') + ' » et rangée dans ' + dossier + suite + '.';
   if (x.nature === 'classement') {
     return '« ' + String((x.source && x.source.titre) || '') + ' » '
+      + (c.type !== champsDe(x).type ? 'devient ' + DEVENIR[c.type] + ' et ' : '')
       + (c.rattachement ? 'est rattaché à ' + dossier : 'reste sans nouveau rattachement')
       + (colonne ? ' et passe en « ' + colonne + ' »' : '') + suite + '.';
   }
@@ -156,9 +168,10 @@ export function ligneGarder(p) {
   return 'Le texte est gardé en note dans ' + dossier + ', avec un lien vers sa source.';
 }
 
-/* Ce que le formulaire d'une sortie montre, d'après sa nature. */
-export function champsModifiables(x) {
+/* Ce que le formulaire d'une sortie montre, d'après sa nature et le type choisi. */
+export function champsModifiables(x, type) {
   const c = champsDe(x);
+  const genre = type || c.type;
   const note = x.nature === 'note' || x.nature === 'card';
   return {
     type: c.type !== '',
@@ -166,8 +179,9 @@ export function champsModifiables(x) {
     corps: (note || x.nature === 'text') && !tronque(x),
     dossier: note || x.nature === 'classement',
     sous_dossier: x.nature === 'card' || x.nature === 'classement',
-    // Une note classée n'a ni colonne ni taille : le Mac les propose seulement pour une action.
-    action: x.nature === 'card' || (x.nature === 'classement' && CHAMPS_ACTION.some((k) => c[k])),
+    // Une note classée n'a ni colonne ni taille. Un Mac pas à jour ne dit pas le type : les
+    // champs d'action qu'il propose le disent alors.
+    action: x.nature === 'card' || (x.nature === 'classement' && (genre ? genre === 'task' : CHAMPS_ACTION.some((k) => c[k]))),
   };
 }
 
@@ -179,7 +193,7 @@ export function champsModifiables(x) {
 export function parametresValidation(x, s) {
   const p = {};
   if (!s || x.nature === 'text') return p;
-  const m = champsModifiables(x);
+  const m = champsModifiables(x, s.type);
   const c = champsDe(x);
   if (m.titre) {
     const titre = String(s.titre || '').trim();
@@ -203,7 +217,7 @@ export function parametresValidation(x, s) {
 
 /* Le geste sur une sortie, ou une erreur : `type` n'est admis que sur une note qui en porte un. */
 export function construireGeste(x, verbe, parametres) {
-  if (parametres && parametres.type !== undefined && !champsModifiables(x).type) {
+  if (parametres && parametres.type !== undefined && (!champsModifiables(x).type || !typesPour(x).includes(parametres.type))) {
     throw new geste.GesteInvalide('parametres', 'paramètre refusé : type', 'type');
   }
   return geste.construire(verbe, parametres, cibleDe(x));
@@ -211,7 +225,7 @@ export function construireGeste(x, verbe, parametres) {
 
 /* Ce qui manque pour valider, ou null. `s` absent : la sortie telle que proposée. */
 export function obstacleValidation(x, s) {
-  const m = champsModifiables(x);
+  const m = champsModifiables(x, s && s.type);
   const c = champsDe(x);
   const v = Object.assign({ titre: x.titre }, c, s || {});
   if (m.titre && !String(v.titre || '').trim()) return 'Le titre ne peut pas être vide.';
@@ -236,6 +250,7 @@ export function grouper(liste) {
 
 let hote = null;
 let contexte = null;
+let classements = false;           // vrai dans l'onglet Entrée : les classements, et eux seuls
 let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier', 'relancer' ou 'garder'
 let entreesCourantes = [];
 const deplies = new Set();         // résultats dépliés
@@ -324,7 +339,6 @@ function corpsDe(x) {
   const texte = entier === null ? String(x.corps || '') : entier;
   const zone = n('div', '');
   if (texte.trim()) {
-    if (x.nature === 'classement') zone.appendChild(n('div', 'petit muted', 'Pourquoi'));
     if (x.genre !== 'resultat' && (x.nature === 'text' || x.nature === 'classement')) {
       zone.appendChild(n('div', 'extrait texte-libre', texte));
     } else {
@@ -432,19 +446,24 @@ function champsClassement(x, m, listes, zone) {
       lire.sous_dossier = () => (dossier.value ? sous.value : '');
     }
   }
-  if (m.action) {
+  // Un classement peut devenir une action : ses champs attendent, cachés, que le type le dise.
+  if (m.action || (x.nature === 'classement' && m.type)) {
+    const place = n('div', '');
+    zone.appendChild(place);
+    lire.accorder = () => { place.hidden = !champsModifiables(x, typeRetenu(x)).action; };
+    lire.accorder();
     const taille = commun.selecteur([{ valeur: '', libelle: c.taille ? 'Inchangée' : 'À dimensionner' }]
       .concat((listes.tailles || []).map((t) => ({ valeur: t, libelle: commun.libelleTaille(t) }))), c.taille);
     const echeance = commun.saisie('date', c.echeance);
     const categorie = commun.selecteur([{ valeur: '', libelle: c.categorie ? 'Inchangée' : 'À choisir' }]
       .concat(commun.categoriesDe(listes).map(([v, l]) => ({ valeur: v, libelle: l }))), c.categorie);
-    const attend = commun.saisie('text', c.attend, { maxlength: String(LIMITES.attend), placeholder: 'qui (slug)', autocomplete: 'off' });
+    const attend = commun.saisie('text', c.attend, { maxlength: String(LIMITES.attend), placeholder: 'une tâche, ou du texte', autocomplete: 'off' });
     const rangee = n('div', 'ligne-champs');
     rangee.appendChild(commun.champ('Taille', taille));
     rangee.appendChild(commun.champ('Échéance', echeance));
-    zone.appendChild(rangee);
-    zone.appendChild(commun.champ('Importance', categorie));
-    zone.appendChild(commun.champAttente(attend, null));
+    place.appendChild(rangee);
+    place.appendChild(commun.champ('Importance', categorie));
+    place.appendChild(commun.champAttente(attend, null, commun.titresOuverts((contexte.etat.courant() || {}).etat)));
     lire.taille = () => taille.value;
     lire.echeance = () => echeance.value;
     lire.categorie = () => categorie.value;
@@ -549,7 +568,8 @@ function formulaireModification(x, listes) {
     zone.appendChild(commun.champ('Texte', corps));
     lire.corps = () => (corps.value === depart ? String(x.corps || '') : corps.value);
   }
-  Object.assign(lire, champsClassement(x, m, listes, zone));
+  const { accorder, ...classement } = champsClassement(x, m, listes, zone);
+  Object.assign(lire, classement);
   const erreur = n('p', 'erreur');
   erreur.hidden = true;
   zone.appendChild(erreur);
@@ -571,7 +591,7 @@ function formulaireModification(x, listes) {
     if (await mettreEnFile(x, 'valider_sortie', parametresValidation(x, s), annonceValidee(x))) await fermer();
   }));
   zone.appendChild(g);
-  return { zone, saisie };
+  return { zone, saisie, accorder };
 }
 
 function boutons(x) {
@@ -614,14 +634,19 @@ function brouillonMail(x) {
   return zone;
 }
 
-/* Note ou Décision, sur la carte elle-même : le choix vaut pour « Valider » et pour le formulaire. */
+/* Le type, sur la carte elle-même : le choix vaut pour « Valider » et pour le formulaire. */
 function choixType(x, surChoix) {
-  const s = commun.selecteur(geste.TYPES_NOTE.map((t) => ({ valeur: t, libelle: commun.LIBELLES_TYPE_NOTE[t] })), typeRetenu(x));
+  const s = commun.selecteur(typesPour(x).map((t) => ({ valeur: t, libelle: commun.LIBELLES_TYPE_NOTE[t] })), typeRetenu(x));
   s.addEventListener('change', () => {
     retenirType(x, s.value);
     surChoix();
   });
-  return commun.champ('Type', s);
+  if (x.nature !== 'classement') return commun.champ('Type', s);
+  // Au-dessus du titre, l'étiquette est le choix : la toucher l'ouvre.
+  const etiquette = n('label', 'type-tag');
+  s.setAttribute('aria-label', 'Type');
+  etiquette.appendChild(s);
+  return etiquette;
 }
 
 /* La carte de sortie, la même pour toutes les natures (L3-07). */
@@ -629,11 +654,13 @@ function carteDe(x, etat) {
   const listes = etat.listes || {};
   const carte = n('div', 'carte sortie');
   const haut = n('div', 'resume');
-  haut.appendChild(commun.etiquetteIA());
-  haut.appendChild(n('span', '', x.genre === 'resultat' ? 'Résultat' : LIBELLES_NATURE[x.nature] || 'Autre'));
-  if (x.action) haut.appendChild(n('span', 'tag', commun.libelleAction(etat, x.action)));
+  // Une capture à ranger : son type, son titre, son contenu. Ni la skill, ni la date.
+  const capture = x.nature === 'classement' && x.genre === 'proposition';
+  if (!capture) haut.appendChild(commun.etiquetteIA());
+  if (!capture) haut.appendChild(n('span', '', x.genre === 'resultat' ? 'Résultat' : LIBELLES_NATURE[x.nature] || 'Autre'));
+  if (x.action && !capture) haut.appendChild(n('span', 'tag', commun.libelleAction(etat, x.action)));
   const date = commun.dateVault(x.cree_le);
-  if (date) haut.appendChild(n('span', 'petit muted', date));
+  if (date && !capture) haut.appendChild(n('span', 'petit muted', date));
   carte.appendChild(haut);
   carte.appendChild(n('div', 'titre-carte', String(x.titre || '')));
 
@@ -659,6 +686,7 @@ function carteDe(x, etat) {
   const ligne = n('div', aValiderSurMac(x) ? 'consequence externe' : 'consequence');
   // La ligne dit ce que « Valider » enverrait maintenant ; rien tant que la saisie ne se valide pas.
   const dire = () => {
+    if (forme && forme.accorder) forme.accorder();
     const s = forme ? forme.saisie() : { type: typeRetenu(x) };
     const bloquee = !fait && obstacleValidation(x, s) !== null;
     if (envoye.garder) ligne.textContent = 'Si tu gardes : ' + ligneGarder(envoye);
@@ -667,7 +695,10 @@ function carteDe(x, etat) {
   };
   dire();
   if (forme) for (const evenement of ['input', 'change']) forme.zone.addEventListener(evenement, dire);
-  if (modifiable && champsModifiables(x).type && enForme !== 'relancer') carte.appendChild(choixType(x, dire));
+  if (capture) {
+    if (modifiable && champsModifiables(x).type) haut.appendChild(choixType(x, dire));
+    else if (champsDe(x).type) haut.appendChild(n('span', 'type-tag', commun.LIBELLES_TYPE_NOTE[typeRetenu(x)]));
+  } else if (modifiable && champsModifiables(x).type && enForme !== 'relancer') carte.appendChild(choixType(x, dire));
   if (x.effet && x.genre !== 'resultat') carte.appendChild(ligne);
   for (const badge of commun.noeudsBadges(entreesCourantes, cibleDe(x).nature, x.cle)) carte.appendChild(badge);
 
@@ -703,6 +734,7 @@ async function rendre() {
     return;
   }
   const etat = (contexte.etat.courant() || {}).etat;
+  if (classements && !commun.sortiePresente(etat)) return;
   if (!etat) {
     cible.appendChild(n('p', 'aide', 'Aucun état lu pour l\'instant.'));
     return;
@@ -711,16 +743,17 @@ async function rendre() {
     cible.appendChild(n('p', 'aide', 'Le vault lu ne porte pas encore de sorties : mets d\'abord le Mac à jour.'));
     return;
   }
-  const g = grouper(commun.sortiesDe(etat));
+  const g = grouper(commun.sortiesDe(etat).filter((x) => commun.estClassement(x) === classements));
   const section = (titre, liste) => {
     if (!liste.length) return;
     cible.appendChild(n('div', 'sec', titre + ' · ' + liste.length));
     for (const x of liste) cible.appendChild(carteDe(x, etat));
   };
-  section('À valider', g.propositions);
+  section(classements ? 'Dossiers proposés' : 'À valider', g.propositions);
   section('Résultats à lire', g.resultats);
   section('Sur le Mac', g.surMac);
   section('À refaire', g.aRefaire);
+  if (classements) return; // Entrée dit déjà le reste
   if (!cible.firstChild) cible.appendChild(n('p', 'vide', 'Rien dans Sortie.'));
   cible.appendChild(n('p', 'aide', commun.PHRASE_CYCLE + ' Ce qui sort du vault se valide sur le Mac.'));
 }
@@ -732,7 +765,8 @@ function oublier() {
   typesChoisis.clear();
 }
 
-export function monter(conteneur, ctx) {
+export function monter(conteneur, ctx, options) {
+  classements = !!(options && options.classements);
   hote = conteneur;
   contexte = ctx;
   ouvert = null;
@@ -742,7 +776,11 @@ export function monter(conteneur, ctx) {
 export function demonter() {
   // Inbox démonte aussi un onglet qui n'est pas affiché : un type rendu par une annulation
   // faite depuis un autre écran doit y survivre.
-  if (hote) oublier();
+  if (hote && classements) {
+    ouvert = null;
+    deplies.clear();
+    textesEntiers.clear();
+  } else if (hote) oublier();
   hote = null;
   contexte = null;
 }

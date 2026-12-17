@@ -24,7 +24,7 @@ export function briefDuJour(etat, jour) {
 
 /* Le nombre d'éléments à valider dans Entrée. */
 export function attenteEntree(etat) {
-  return etat && etat.attente ? Number(etat.attente.entree) || 0 : 0;
+  return commun.attenteEntree(etat);
 }
 
 /*

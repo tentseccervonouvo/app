@@ -313,7 +313,7 @@ function majBandeau() {
   document.body.classList.toggle('arret', !!vie.arret);
 
   // Entrée et Sortie ensemble ; Sortie compte 0 tant que le Mac ne l'écrit pas.
-  const attente = (c.etat && c.etat.attente ? Number(c.etat.attente.entree) || 0 : 0) + commun.attenteSortie(c.etat);
+  const attente = commun.attenteEntree(c.etat) + commun.attenteSortie(c.etat);
   const badge = $('badge-inbox');
   dom.texte(badge, attente ? String(attente) : '');
   badge.hidden = !attente;

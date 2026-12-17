@@ -11,7 +11,7 @@ import * as dom from '../noyau/dom.js';
 import * as liens from '../noyau/liens.js';
 import * as markdown from '../noyau/markdown.js';
 import { ACTIONS_DEMANDE, CATEGORIES, NOM_ACTION } from '../noyau/geste.js';
-import { DELAI_ANNULATION_MS as DELAI_ANNULATION } from '../noyau/config.js';
+import { DELAI_ANNULATION_MS as DELAI_ANNULATION, LIMITES } from '../noyau/config.js';
 
 /* --------------------------- Constantes reprises du code --------------------------- */
 
@@ -65,7 +65,7 @@ export const LIBELLES_TAILLE = Object.freeze({
 });
 
 // Ce que devient une proposition de nature `note` (contrat du lot 3, §1.1 : `p_type`).
-export const LIBELLES_TYPE_NOTE = Object.freeze({ note: 'Note', decision: 'Décision' });
+export const LIBELLES_TYPE_NOTE = Object.freeze({ task: 'Action', note: 'Note', decision: 'Décision' });
 
 // Libellés des verbes, pour la feuille État et les annonces.
 export const LIBELLES_VERBE = Object.freeze({
@@ -150,13 +150,74 @@ export function libelleAttente(responsable) {
 /*
  * Le champ « En attente de », et son libellé qui suit le responsable choisi. `selResp` peut
  * être null : un Mac pas à jour ne connaît pas le responsable.
+ *
+ * Les `titres` des actions ouvertes s'ouvrent sous le champ et se réduisent à la frappe. Ils
+ * sont dessinés ici : la liste native du navigateur ne s'affiche pas partout
+ * (2026-12-17). Le Mac fait d'un titre choisi un lien vers l'action ; tout autre texte reste du
+ * texte. Perdre le curseur ne ferme pas la liste : les boutons du dessous bougeraient sous
+ * le doigt. Une carte déléguée porte là une personne, donc rien n'est proposé.
  */
-export function champAttente(saisieAttend, selResp) {
-  const bloc = champ(libelleAttente(selResp && selResp.value), saisieAttend);
+export function champAttente(saisieAttend, selResp, titres = []) {
+  const bloc = n('div', '');
+  const etiquette = champ(libelleAttente(selResp && selResp.value), saisieAttend);
+  const liste = n('div', 'propositions');
+  liste.hidden = true;
+  liste.setAttribute('role', 'group');
+  liste.setAttribute('aria-label', 'Actions ouvertes');
+  const proposer = (texte) => {
+    while (liste.firstChild) liste.removeChild(liste.firstChild);
+    const trouves = selResp && selResp.value === 'delegue' ? [] : filtrerTitres(titres, texte);
+    for (const titre of trouves) {
+      const b = n('button', '', titre);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        saisieAttend.value = titre;
+        liste.hidden = true;
+      });
+      liste.appendChild(b);
+    }
+    liste.hidden = !trouves.length;
+  };
+  // Au premier contact, tout est proposé, même si le champ porte déjà une attente.
+  const ouvrir = () => { if (liste.hidden) proposer(''); };
+  saisieAttend.addEventListener('focus', ouvrir);
+  saisieAttend.addEventListener('click', ouvrir);
+  saisieAttend.addEventListener('input', () => proposer(saisieAttend.value));
   if (selResp) {
-    selResp.addEventListener('change', () => { bloc.children[0].textContent = libelleAttente(selResp.value); });
+    selResp.addEventListener('change', () => {
+      etiquette.children[0].textContent = libelleAttente(selResp.value);
+      liste.hidden = true;
+    });
   }
+  bloc.appendChild(etiquette);
+  bloc.appendChild(liste);
   return bloc;
+}
+
+function sansAccent(texte) {
+  return String(texte || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/* Les titres qui contiennent chaque mot tapé, sans tenir compte des accents ni de la casse. */
+export function filtrerTitres(titres, texte) {
+  const mots = sansAccent(texte).split(/\s+/).filter(Boolean);
+  return titres.filter((titre) => mots.every((mot) => sansAccent(titre).includes(mot)));
+}
+
+/*
+ * Les titres des actions ouvertes de l'état, sans celle de l'identifiant `sauf` : une carte ne
+ * s'attend pas elle-même. Un titre plus long que le champ n'est pas proposé, le geste le refuserait.
+ */
+export function titresOuverts(etat, sauf = '') {
+  const titres = new Set();
+  for (const col of (etat && etat.taches && etat.taches.colonnes) || []) {
+    if (col.nom === COLONNE_FAITE) continue;
+    for (const k of col.cartes || []) {
+      const titre = String(k.titre || '');
+      if (k.id && k.id !== sauf && titre && titre.length <= LIMITES.attend) titres.add(titre);
+    }
+  }
+  return [...titres].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
 export function libelleTaille(slug) {
@@ -235,11 +296,30 @@ export function sortiesDe(etat) {
   return sortiePresente(etat) ? etat.sortie.filter((x) => x && typeof x === 'object') : [];
 }
 
-/* Le nombre de sorties qui attendent, sans celles qui sont à refaire. */
+/*
+ * Une proposition de classement range une capture : elle se montre dans Entrée
+ * (demande du 2026-12-17). Le Mac la range toujours parmi les sorties de l'état, et la compte
+ * avec elles : les deux comptes se corrigent ici, et un état plus ancien se lit pareil.
+ */
+export function estClassement(x) {
+  return x.genre === 'proposition' && x.nature === 'classement';
+}
+
+function classementsOuverts(etat) {
+  return sortiesDe(etat).filter((x) => estClassement(x) && x.a_refaire !== true).length;
+}
+
+/* Le nombre d'éléments à valider dans Entrée, dossiers proposés compris. */
+export function attenteEntree(etat) {
+  return (etat && etat.attente ? Number(etat.attente.entree) || 0 : 0) + classementsOuverts(etat);
+}
+
+/* Le nombre de sorties qui attendent, sans les classements ni celles qui sont à refaire. */
 export function attenteSortie(etat) {
   if (!sortiePresente(etat)) return 0;
   const n = etat.attente ? Number(etat.attente.sortie) : NaN;
-  return Number.isFinite(n) ? n : sortiesDe(etat).filter((x) => x.a_refaire !== true).length;
+  const toutes = Number.isFinite(n) ? n : sortiesDe(etat).filter((x) => x.a_refaire !== true).length;
+  return Math.max(0, toutes - classementsOuverts(etat));
 }
 
 /* Les actions du téléphone, telles que l'état les liste ; null si l'état n'en dit rien. */
@@ -792,6 +872,7 @@ export function marqueConfiee() {
 /*
  * Une feuille du bas, posée dans le conteneur de l'écran : elle disparaît avec lui.
  * Rend {corps, fermer}. Rien ne se ferme par un balayage : le bouton ✕, le voile, Échap.
+ * `croixSeule` : une saisie neuve ne se ferme que par ✕, un toucher à côté la perdrait.
  */
 const feuillesOuvertes = new Set();
 
@@ -800,7 +881,7 @@ export function fermerFeuillesBas() {
   for (const fermer of [...feuillesOuvertes]) fermer();
 }
 
-export function feuilleBas(conteneur, titre, surFermeture) {
+export function feuilleBas(conteneur, titre, surFermeture, { croixSeule = false } = {}) {
   const voile = n('div', 'voile');
   const f = n('div', 'feuille');
   f.setAttribute('role', 'dialog');
@@ -828,8 +909,10 @@ export function feuilleBas(conteneur, titre, surFermeture) {
   tete.appendChild(x);
   f.appendChild(tete);
   f.appendChild(corps);
-  voile.addEventListener('click', fermer);
-  document.addEventListener('keydown', touche);
+  if (!croixSeule) {
+    voile.addEventListener('click', fermer);
+    document.addEventListener('keydown', touche);
+  }
   feuillesOuvertes.add(fermer);
   conteneur.appendChild(voile);
   conteneur.appendChild(f);

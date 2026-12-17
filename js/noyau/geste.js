@@ -28,6 +28,8 @@ const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'cap
 const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
 // Ce que devient une proposition de nature `note` (`p_type`, contrat du lot 3, §1.1).
 export const TYPES_NOTE = Object.freeze(['note', 'decision']);
+// Les types qu'une capture déjà rangée peut prendre (scripts/sortie.py, TYPES_CLASSEMENT).
+export const TYPES_RANGEE = Object.freeze(['task', 'note', 'decision']);
 // Lot 4 (docs/app-v2/lot4-conception.md, §1) : une colonne ne dit que l'importance. La taille,
 // l'attente et le responsable sont des champs de la carte.
 export const CATEGORIES = Object.freeze(['backlog', 'idee', 'p1']);
@@ -121,7 +123,7 @@ export const PARAMETRES = Object.freeze({
   valider_sortie: Object.freeze({
     titre: P('texte', false, { limite: LIMITES.titre, nonVide: true }),
     corps: P('texte', false, { limite: LIMITES.corps }),
-    type: P('choix', false, { valeurs: TYPES_NOTE }),
+    type: P('choix', false, { valeurs: TYPES_RANGEE }),
     rattachement: P('rattachement', false),
     aucun: P('booleen', false),
     sous_dossier: P('chemin', false, { limite: LIMITE_SOUS_DOSSIER }),
@@ -303,10 +305,10 @@ function regleDuVerbe(verbe, p) {
     if (p.garder === true && p.aucun !== true && p.rattachement === undefined) throw refus('garder');
   }
   if (verbe === 'ranger_resultat' && p.garder !== true && Object.keys(p).length) throw refus('garder');
-  // `type` ne vaut que pour une note. La cible ne dit pas la nature de la proposition : ici,
-  // seul se voit un champ qu'une note n'admet pas ; l'écran refuse les autres natures.
-  if (verbe === 'valider_sortie' && p.type !== undefined
-    && ['sous_dossier', 'categorie', 'echeance', 'taille', 'attend'].some((nom) => p[nom] !== undefined)) throw refus('type');
+  // `type` vaut pour une note proposée et pour un classement. La cible ne dit pas la nature :
+  // ici, seul se voit un champ d'action sur ce qui n'en est pas une ; l'écran fait le reste.
+  if (verbe === 'valider_sortie' && p.type !== undefined && p.type !== 'task'
+    && ['categorie', 'echeance', 'taille', 'attend'].some((nom) => p[nom] !== undefined)) throw refus('type');
 }
 
 function ciblePropre(verbe, cible) {

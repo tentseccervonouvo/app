@@ -161,7 +161,7 @@ function correction(item, listes, carte) {
   const ech = commun.saisie('date', item.echeance || '');
   const selCat = commun.selecteur([{ valeur: '', libelle: '— inchangée' }]
     .concat(commun.categoriesDe(listes).map(([v, l]) => ({ valeur: v, libelle: l }))), item.categorie || '');
-  const attend = commun.saisie('text', item.attend || '', { maxlength: '200', placeholder: 'qui (slug)', autocomplete: 'off' });
+  const attend = commun.saisie('text', item.attend || '', { maxlength: '200', placeholder: 'une tâche, ou du texte', autocomplete: 'off' });
   const selResp = commun.champsDuLot4(listes)
     ? commun.selecteur([{ valeur: '', libelle: '— inchangé' }].concat(commun.CHOIX_RESPONSABLE), '') : null;
   const lignes = n('div', 'ligne-champs');
@@ -170,7 +170,7 @@ function correction(item, listes, carte) {
   action.appendChild(lignes);
   action.appendChild(commun.champ('Importance', selCat));
   if (selResp) action.appendChild(commun.champ('Responsable', selResp));
-  action.appendChild(commun.champAttente(attend, selResp));
+  action.appendChild(commun.champAttente(attend, selResp, commun.titresOuverts((contexte.etat.courant() || {}).etat)));
   zone.appendChild(action);
   function majAction() {
     action.hidden = selType.value !== 'task';
@@ -229,6 +229,7 @@ function element(item, listes, entrees) {
   if (item.canal && item.canal !== '—') haut.appendChild(n('span', 'tag', item.canal));
   carte.appendChild(haut);
   carte.appendChild(n('div', 'titre-carte', item.titre));
+  if (item.but_absent) carte.appendChild(n('p', 'but-absent', 'Le but du meeting n\'est pas indiqué.'));
   carte.appendChild(resume(item, listes));
   if (item.extrait) carte.appendChild(n('div', 'extrait', item.extrait));
   if (item.motif) {
@@ -305,8 +306,9 @@ async function rendre() {
   }
   const listes = etat.listes || {};
   const items = etat.entree || [];
-  cible.appendChild(n('div', 'sec', 'Entrée · à valider · ' + items.length));
-  if (!items.length) cible.appendChild(n('p', 'vide', 'Rien à valider dans Entrée.'));
+  if (items.length || !commun.sortiesDe(etat).some(commun.estClassement)) cible.appendChild(n('div', 'sec', 'Entrée · à valider · ' + items.length));
+  // Les dossiers proposés suivent, dans la même page (inbox.js) : « rien » serait faux.
+  if (!items.length && !commun.sortiesDe(etat).some(commun.estClassement)) cible.appendChild(n('p', 'vide', 'Rien à valider dans Entrée.'));
   for (const item of items) cible.appendChild(element(item, listes, entreesCourantes));
   cible.appendChild(n('p', 'aide', 'Tes gestes partent du téléphone et sont appliqués au prochain cycle du Mac, et par lui seul. Une réunion se valide sur le Mac, avec son créneau.'));
 }

@@ -1,17 +1,16 @@
 /*
- * Feuille État (L1-15, L1-17, L1-30, L1-32 ; contrat §9.4).
+ * Feuille État (L1-15, L1-17, L1-30, L1-32 ; contrat §9.4), réduite le 2026-12-17 : la dernière synchro et « Envoyer », la dernière passe et « Lancer une
+ * passe », puis ce qui n'est encore que sur ce téléphone, gestes et fichiers.
  *
- * Heure de l'état lu, hors ligne, résultat de persist() ; gestes en file sur ce téléphone,
- * envoyés et en attente du Mac, appliqués ou refusés au registre avec leur message ;
- * arrêt de la file et sa phrase ; suspension de l'envoi quand le dépôt des gestes a changé,
- * avec le dépôt à confirmer ; « Envoyer maintenant » ; expiration des jetons notée par
- * l'utilisateur. Les gestes sont appliqués au prochain cycle du Mac, et par lui seul.
+ * Le reste ne s'affiche que s'il demande un geste : file arrêtée, envoi
+ * suspendu avec le dépôt à confirmer, geste refusé par le Mac, jeton qui expire bientôt.
  * App verrouillée, les gestes en file sont chiffrés : seuls leur nombre et leur état se
  * lisent, et l'état du vault n'est pas affiché.
  */
 
 import * as stockage from '../noyau/stockage.js';
 import * as envoi from '../noyau/envoi.js';
+import * as liens from '../noyau/liens.js';
 import * as commun from './commun.js';
 
 const { n } = commun;
@@ -35,25 +34,14 @@ export function texteExpiration(date, jour) {
   return 'expiré depuis ' + (-ecart) + (ecart === -1 ? ' jour' : ' jours') + ' : crée un nouveau jeton';
 }
 
-/* Le résultat de stockage.persister(), en une phrase. */
-export function textePersist(r) {
-  if (!r) return 'Stockage persistant : non vérifié';
-  let t;
-  if (r.deja) t = 'Stockage persistant : accordé';
-  else if (r.accorde) t = 'Stockage persistant : accordé à l\'instant';
-  else t = 'Stockage persistant : refusé par Chrome, les données peuvent être purgées';
-  if (typeof r.usage === 'number' && typeof r.quota === 'number' && r.quota > 0) {
-    t += ' · ' + (r.usage / 1048576).toFixed(1) + ' Mo utilisés sur ' + Math.round(r.quota / 1048576) + ' Mo';
-  }
-  return t;
-}
+const JOURS_ALERTE_JETON = 7;
 
-const STATUTS_REGISTRE = Object.freeze({
-  applique: 'appliqué', partiel: 'appliqué en partie', refuse: 'refusé', deja_traite: 'déjà appliqué',
-});
-
-export function statutRegistre(statut) {
-  return STATUTS_REGISTRE[statut] || String(statut || '');
+/* Les jetons à renouveler : expirés, ou à moins de huit jours de l'être. */
+export function jetonsAlerte(exp, jour) {
+  const b = jourUTC(jour);
+  return [['Jeton A (gestes)', exp && exp.a], ['Jeton B (lecture du vault)', exp && exp.b]]
+    .filter(([, date]) => jourUTC(date) !== null && (jourUTC(date) - b) / 86400000 <= JOURS_ALERTE_JETON)
+    .map(([nom, date]) => nom + ' : ' + texteExpiration(date, jour));
 }
 
 /* Le dépôt des gestes, tel que coffre.depots() le rend, en « propriétaire/nom ». */
@@ -180,28 +168,41 @@ export async function monter(conteneur, ctx) {
   const coffre = ctx.etatCoffre();
   const h = commun.heureLue(courant.lu_le || (ctx.luLe ? ctx.luLe() : null));
 
-  // Synchro
-  corps.appendChild(n('div', 'sec', 'Synchro'));
-  let lu;
-  if (verrouille && coffre !== 'vide') lu = 'App verrouillée · ' + (h ? 'dernier état lu à ' + h : 'aucun état lu');
-  else if (!h) lu = 'Aucun état lu sur ce téléphone.';
-  else if (!enLigne) lu = 'Hors ligne · dernier état lu à ' + h;
-  else lu = 'Vault lu à ' + h + (courant.source === 'cache' ? ' · copie gardée sur ce téléphone' : '');
-  corps.appendChild(n('div', '', lu));
-  corps.appendChild(n('div', 'petit muted', 'Gardés sur ce téléphone, chiffrés par la clé du coffre : Aujourd\'hui, tableau, agenda du vault, notes ouvertes récemment, capture en cours, gestes en file.'));
-  const persist = n('div', 'petit muted', 'Stockage persistant : vérification…');
-  corps.appendChild(persist);
-  if (!verrouille && enLigne) {
-    const g = n('div', 'gestes');
-    g.appendChild(commun.bouton('Relire l\'état', '', () => ctx.relire()));
-    corps.appendChild(g);
+  // Synchro : ce qui attend part, les fichiers aussi, puis le vault se relit.
+  const ligneLue = h ? 'Dernière synchro : ' + h + (enLigne ? '' : ' · hors ligne') : 'Dernière synchro : aucune';
+  corps.appendChild(n('div', '', (verrouille && coffre !== 'vide' ? 'App verrouillée · ' : '') + ligneLue));
+  const gSynchro = n('div', 'gestes');
+  if (!verrouille) {
+    gSynchro.appendChild(commun.bouton('Envoyer', 'primary', async () => {
+      let dit;
+      try {
+        await ctx.file.leverArret();
+        dit = commun.texteBilanEnvoi(await ctx.file.envoyer('manuel'));
+        if (lignesFichiers(await envoi.liste()).some((f) => f.reste)) {
+          const bilan = await envoi.envoyer();
+          if (bilan.issue) dit += ' Fichiers : ' + envoi.ISSUES[bilan.issue];
+        }
+      } catch (err) {
+        dit = 'Envoi impossible : ' + commun.messageErreur(err);
+      }
+      ctx.annoncer(dit);
+      await ctx.relire();
+    }));
+  } else {
+    gSynchro.appendChild(commun.bouton(coffre === 'vide' ? 'Réglages' : 'Déverrouiller', 'primary', () => {
+      ctx.fermerFeuille();
+      ctx.naviguer('reglages');
+    }));
   }
+  corps.appendChild(gSynchro);
 
   // La dernière passe et « Lancer une passe » (contrat du lot 3, §6.3)
-  const passe = commun.blocPasse(etat, commun.jourLocal());
-  if (passe) {
-    corps.appendChild(n('div', 'sec', 'Passes'));
-    corps.appendChild(passe);
+  const passe = commun.textePasse(etat);
+  if (passe !== null) {
+    corps.appendChild(n('div', 'derniere-passe', 'Dernière passe : ' + passe));
+    const g = n('div', 'gestes');
+    g.appendChild(liens.lien(liens.adresseRoutines(), 'Lancer une passe'));
+    corps.appendChild(g);
   }
 
   // Arrêt de la file (E8, L1-32)
@@ -268,22 +269,20 @@ export async function monter(conteneur, ctx) {
   const s = commun.sectionsFile(entrees, etat ? etat.registre : []);
   const arretee = commun.entreeArretee(entrees, arret);
 
-  corps.appendChild(n('div', 'sec', 'En file sur ce téléphone · ' + s.enFile.length));
-  if (!s.enFile.length) corps.appendChild(n('div', 'petit muted', 'Rien : tout est parti.'));
-  else corps.appendChild(liste(s.enFile, (li, e) => {
-    li.appendChild(n('span', '', '◷ ' + commun.decrireEntree(e, etat)));
+  let fichiers = [];
+  try { fichiers = lignesFichiers(await envoi.liste()); } catch (err) { fichiers = []; }
+  if (hote !== conteneur) return;
+
+  // Ce qui n'est encore que sur ce téléphone : gestes en file, puis fichiers pour le Mac (L4-16).
+  corps.appendChild(n('div', 'sec', 'Encore sur ce téléphone · ' + (s.enFile.length + fichiers.length)));
+  if (!s.enFile.length && !fichiers.length) corps.appendChild(n('div', 'petit muted', 'Rien : tout est parti.'));
+  if (s.enFile.length) corps.appendChild(liste(s.enFile, (li, e) => {
+    li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
     const t = texteEntree(e);
     if (t) li.appendChild(n('span', 'msg', t));
     if (arretee && e.id === arretee.id) li.appendChild(retrait(e, etat, ctx));
   }));
-  corps.appendChild(n('div', 'petit muted', 'Les gestes partent quand l\'app est ouverte et en ligne : à l\'ouverture, au retour au premier plan, au retour du réseau. App fermée, rien ne part.'));
-
-  // Les fichiers en route vers le Mac (L4-16, partie 5) : rien à l'écran s'il n'y en a pas.
-  let fichiers = [];
-  try { fichiers = lignesFichiers(await envoi.liste()); } catch (err) { fichiers = []; }
-  if (hote !== conteneur) return;
   if (fichiers.length) {
-    corps.appendChild(n('div', 'sec', 'Fichiers pour le Mac · ' + fichiers.length));
     corps.appendChild(liste(fichiers, (li, f) => {
       li.appendChild(n('span', '', f.nom));
       li.appendChild(n('span', 'msg', f.texte));
@@ -301,81 +300,33 @@ export async function monter(conteneur, ctx) {
       }
     }));
     const essai = envoi.dernierEssai();
-    if (essai && essai.issue) corps.appendChild(n('div', 'petit muted', 'Dernier essai à ' + commun.heureLue(essai.quand) + ' : ' + envoi.ISSUES[essai.issue]));
-    if (!verrouille && fichiers.some((f) => f.reste)) {
-      const g = n('div', 'gestes');
-      g.appendChild(commun.bouton('Envoyer les fichiers maintenant', '', async () => {
-        const bilan = await envoi.envoyer();
-        ctx.annoncer(bilan.issue ? envoi.ISSUES[bilan.issue] : 'Aucun fichier à envoyer pour l\'instant.');
-      }));
-      corps.appendChild(g);
-    }
+    if (essai && essai.issue && essai.issue !== 'recu') corps.appendChild(n('div', 'petit muted', envoi.ISSUES[essai.issue]));
   }
 
-  corps.appendChild(n('div', 'sec', 'Envoyés, en attente du Mac · ' + s.envoyes.length));
-  if (s.envoyes.length) corps.appendChild(liste(s.envoyes, (li, e) => {
-    li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
-    if (e.deja_depose) li.appendChild(n('span', 'msg', 'déjà déposé par un envoi précédent'));
-  }));
-  corps.appendChild(n('div', 'petit muted', 'Appliqués au prochain cycle du Mac, et par lui seul.'));
-
-  corps.appendChild(n('div', 'sec', 'Appliqués · ' + s.appliques.length));
-  if (s.appliques.length) corps.appendChild(liste(s.appliques, (li, e) => {
-    li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
-    const t = texteEntree(e);
-    if (t) li.appendChild(n('span', 'msg', t));
-  }));
-
-  corps.appendChild(n('div', 'sec', 'Refusés · ' + s.refuses.length));
-  if (s.refuses.length) corps.appendChild(liste(s.refuses, (li, e) => {
-    li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
-    li.appendChild(n('span', 'msg', 'refusé' + (e.message ? ' : ' + e.message : '') + '. Rien n\'a été modifié par ce geste.'));
-  }));
-
-  if (s.registreSeul.length) {
-    corps.appendChild(n('div', 'sec', 'Au registre du Mac, 14 derniers jours · ' + s.registreSeul.length));
-    corps.appendChild(liste(s.registreSeul, (li, l) => {
-      li.appendChild(n('span', '', commun.decrireLigneRegistre(l, etat)));
-      li.appendChild(n('span', 'msg', statutRegistre(l.statut) + (l.message ? ' : ' + l.message : '') + (l.traite_le ? ' · ' + String(l.traite_le).slice(0, 16).replace('T', ' ') : '')));
+  // Un refus est un geste qui n'a pas eu lieu : il se voit, et lui seul.
+  if (s.refuses.length) {
+    corps.appendChild(n('div', 'sec', 'Refusés par le Mac · ' + s.refuses.length));
+    corps.appendChild(liste(s.refuses, (li, e) => {
+      li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
+      li.appendChild(n('span', 'msg', 'refusé' + (e.message ? ' : ' + e.message : '') + '. Rien n\'a été modifié par ce geste.'));
     }));
   }
 
-  if (!verrouille) {
-    const g = n('div', 'gestes');
-    g.appendChild(commun.bouton('Envoyer maintenant', 'primary', async () => {
-      try {
-        await ctx.file.leverArret();
-        ctx.annoncer(commun.texteBilanEnvoi(await ctx.file.envoyer('manuel')));
-      } catch (err) {
-        ctx.annoncer('Envoi impossible : ' + commun.messageErreur(err));
-      }
-    }));
-    corps.appendChild(g);
-  } else {
-    corps.appendChild(n('p', 'aide', 'Coffre fermé : rien ne part avant le déverrouillage.'));
-  }
-
-  // Sécurité
-  corps.appendChild(n('div', 'sec', 'Sécurité'));
-  const libCoffre = { ouvert: 'Jetons chiffrés sur ce téléphone · déverrouillés', verrouille: 'Jetons chiffrés sur ce téléphone · verrouillés', vide: 'Aucun jeton enregistré' };
-  corps.appendChild(n('div', 'petit', libCoffre[coffre] || ''));
   let exp = null;
   try { exp = await stockage.lire('reglages', 'expiration'); } catch (err) { exp = null; }
-  let rPersist = null;
-  try { rPersist = await stockage.persister(); } catch (err) { rPersist = null; }
   if (hote !== conteneur) return;
-  persist.textContent = textePersist(rPersist);
   if (coffre !== 'vide') {
-    const jour = commun.jourLocal();
-    corps.appendChild(n('div', 'petit', 'Jeton A (gestes) : ' + texteExpiration(exp && exp.a, jour)));
-    corps.appendChild(n('div', 'petit', 'Jeton B (lecture du vault) : ' + texteExpiration(exp && exp.b, jour)));
+    for (const t of jetonsAlerte(exp, commun.jourLocal())) corps.appendChild(n('div', 'arret-file', t));
   }
-  const g = n('div', 'gestes');
-  g.appendChild(commun.bouton('Réglages', '', () => {
-    ctx.fermerFeuille();
-    ctx.naviguer('reglages');
-  }));
-  corps.appendChild(g);
+  // Seul chemin vers Réglages quand l'app est ouverte.
+  if (!verrouille) {
+    const g = n('div', 'gestes');
+    g.appendChild(commun.bouton('Réglages', 'discret', () => {
+      ctx.fermerFeuille();
+      ctx.naviguer('reglages');
+    }));
+    corps.appendChild(g);
+  }
 }
 
 export function demonter() {

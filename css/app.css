@@ -95,6 +95,11 @@ label.champ > input, label.champ > select, label.champ > textarea { font-size:16
 .ia-tag { display:inline-block; font-size:12px; font-weight:600; color:var(--ia); background:var(--ia-doux);
   border-radius:6px; padding:0 6px; white-space:nowrap; letter-spacing:0; text-transform:none; }
 .tag { display:inline-block; max-width:100%; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 6px; }
+/* Le type d'une capture, au-dessus de son titre : un choix qui a l'air d'une étiquette. */
+.type-tag { position:relative; display:inline-block; font-size:13px; font-weight:600; color:var(--ia); background:var(--ia-doux); border-radius:999px; padding:4px 12px; }
+label.type-tag { padding:0; background:none; }
+label.type-tag::after { content:"▾"; position:absolute; right:12px; top:50%; transform:translateY(-50%); pointer-events:none; }
+label.type-tag > select { appearance:none; -webkit-appearance:none; width:auto; min-height:48px; border:solid transparent; border-width:8px 0; background:var(--ia-doux) padding-box; color:inherit; font-size:16px; font-weight:600; padding:0 30px 0 12px; border-radius:24px; }
 .tag.alerte { color:var(--alerte); border-color:var(--alerte); }
 .carte { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
 .gestes { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
@@ -175,6 +180,7 @@ button.pilule { align-self:flex-end; display:flex; align-items:center; justify-c
 /* Rendu markdown (noyau) */
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-size:15px; margin:12px 0 2px; }
 .md p { margin:2px 0 6px; }
+.but-absent { margin:4px 0; color:var(--danger); font-weight:600; }
 .md ul, .md ol { margin:2px 0 6px; padding-left:20px; }
 .md pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--doux); border-radius:8px; padding:8px 10px; font-size:13px; }
 .md code { background:var(--doux); border-radius:4px; padding:0 3px; font-size:14px; }
@@ -239,6 +245,13 @@ details.col[open] > summary::before { content:"▾"; }
 .feuille .tete .x { margin-left:auto; width:48px; padding:0; flex:none; }
 .note-lue { margin-top:8px; border-top:1px solid var(--line); padding-top:8px; }
 
+/* Les actions ouvertes que propose « En attente de », sous le champ. */
+.propositions { margin-top:6px; max-height:208px; overflow-y:auto; overscroll-behavior:contain;
+  border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.propositions button { display:block; width:100%; min-height:48px; padding:8px 12px; border:0; border-radius:0;
+  background:none; color:var(--ink); font-weight:400; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.propositions button + button { border-top:1px solid var(--line); }
+
 /* Capture */
 .types { display:grid; grid-template-columns:repeat(auto-fit, minmax(96px, 1fr)); gap:6px; margin-top:8px; }
 .types button { padding:0 4px; font-size:14px; font-weight:600; }
@@ -260,6 +273,7 @@ details.col[open] > summary::before { content:"▾"; }
 .composer a.discret { background:transparent; border-color:transparent; color:var(--accent); font-size:14px; padding:0; }
 
 /* État */
+.derniere-passe { margin-top:16px; }
 .liste-gestes { margin:0; padding:0; list-style:none; }
 .liste-gestes li { font-size:14px; padding:6px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .liste-gestes li:last-child { border-bottom:0; }

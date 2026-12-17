@@ -1,6 +1,8 @@
 /*
- * Écran Inbox (L3-08 ; contrat du lot 3, §6.3) : deux onglets, Entrée (ce que tu captures)
- * et Sortie (ce que l'IA rend). Cet écran ne tient que les onglets ; chacun garde son module.
+ * Écran Inbox (L3-08 ; contrat du lot 3, §6.3) : deux onglets, Entrée (ce que tu captures,
+ * et les dossiers que l'IA propose pour le ranger) et Sortie (ce que l'IA rend d'autre). Cet
+ * écran ne tient que les onglets ; chacun garde son module. L'onglet Entrée monte aussi
+ * celui de Sortie, réduit aux classements : la carte et ses gestes sont les mêmes.
  * Le dernier onglet ouvert revient tant que l'app reste ouverte.
  */
 
@@ -18,7 +20,7 @@ let monte = false;     // vrai quand les onglets sont affichés
 
 /* Le nombre d'éléments à valider, tel que l'état le porte. */
 function choix(etat) {
-  const nbEntree = etat && etat.attente ? Number(etat.attente.entree) || 0 : 0;
+  const nbEntree = commun.attenteEntree(etat);
   const nbSortie = commun.attenteSortie(etat);
   return [
     { cle: 'entree', libelle: 'Entrée · ' + nbEntree },
@@ -47,7 +49,19 @@ async function monterOnglet() {
   const corps = n('div', '');
   hote.appendChild(corps);
   monte = true;
-  await MODULES[actif].monter(corps, contexte);
+  if (actif === 'sortie') {
+    await sortie.monter(corps, contexte);
+    return;
+  }
+  const captures = n('div', '');
+  const classements = n('div', '');
+  corps.appendChild(captures);
+  corps.appendChild(classements);
+  const ctx = contexte;
+  await entree.monter(captures, ctx);
+  // L'onglet a pu changer, ou l'écran se fermer, pendant la lecture de la file.
+  if (contexte !== ctx || classements.parentNode !== corps || corps.parentNode !== hote) return;
+  await sortie.monter(classements, ctx, { classements: true });
 }
 
 export async function monter(conteneur, ctx) {
@@ -83,6 +97,7 @@ function suivre(crochet) {
   if (!monte) return;
   rendreOnglets();
   MODULES[actif][crochet]();
+  if (actif === 'entree') sortie[crochet]();
 }
 
 export function surEtat() {

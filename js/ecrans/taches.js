@@ -23,10 +23,11 @@ const { n } = commun;
  * avec Backlog, et son tag le dit. Les cartes Express ont leur section. La taille n'est qu'un tag.
  */
 export const DIMENSIONS = Object.freeze([
-  { cle: 'urgence', nom: 'Urgence', valeurs: [['today', 'Today'], ['semaine', 'This week'], ['plus_tard', 'Later']] },
+  { cle: 'urgence', nom: 'Urgence', valeurs: [['today', 'Today'], ['semaine', 'Next 3 days'], ['plus_tard', 'Later']] },
   { cle: 'importance', nom: 'Importance', valeurs: [['p1', 'Focus'], ['backlog', 'Backlog'], ['idee', 'Ideas']] },
   { cle: 'taille', nom: 'Taille', valeurs: [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL'], ['', '?']] },
 ]);
+const JOURS_PROCHES = 3; // `kanban_add.JOURS_PROCHES`
 const A_CLASSER = ['inbox', 'À classer'];
 const EN_RETARD = ['late', 'Late']; // le tag d'une échéance passée : la carte reste dans Today
 export const VUES = Object.freeze(['importance', 'urgence']); // la première est celle par défaut
@@ -42,7 +43,7 @@ function rangs(ordre) {
 
 /*
  * L'urgence d'une carte à la date `jour` (AAAA-MM-JJ) : `kanban_add.urgence`, ici sur la date
- * du téléphone. Aujourd'hui ou passée, jusqu'à dimanche, puis le reste et les cartes sans date.
+ * du téléphone. Aujourd'hui ou passée, dans les trois jours qui suivent, puis le reste et les cartes sans date.
  */
 export function urgence(echeance, jour) {
   const lire = (texte) => {
@@ -55,8 +56,7 @@ export function urgence(echeance, jour) {
   const ref = lire(jour);
   if (!due || !ref) return 'plus_tard';
   if (due <= ref) return 'today';
-  const dimanche = ref.getTime() + ((7 - ref.getUTCDay()) % 7) * 86400000;
-  return due.getTime() <= dimanche ? 'semaine' : 'plus_tard';
+  return due.getTime() <= ref.getTime() + JOURS_PROCHES * 86400000 ? 'semaine' : 'plus_tard';
 }
 
 /* Le slug d'importance d'une colonne. Une colonne retirée vaut celle qui la remplace, une
@@ -430,25 +430,6 @@ function reglageAssigne(corps, carte, etat) {
   }
 }
 
-const LISTE_TACHES = 'taches-ouvertes';
-
-/* Les titres des autres cartes ouvertes, que propose « En attente de ». Le Mac fait d'un titre
-   choisi un lien vers la tâche ; tout autre texte reste du texte. */
-function listeTaches(etat, carte) {
-  const liste = n('datalist', '');
-  liste.id = LISTE_TACHES;
-  for (const col of etat.taches.colonnes) {
-    if (col.nom === commun.COLONNE_FAITE) continue;
-    for (const k of col.cartes || []) {
-      if (!k.id || k.id === carte.id) continue;
-      const option = n('option', '');
-      option.value = String(k.titre || '');
-      liste.appendChild(option);
-    }
-  }
-  return liste;
-}
-
 function ouvrirFiche(carte, etat) {
   fermerFeuille();
   feuille = commun.feuilleBas(hote, carte.titre || carte.id, surFermeture);
@@ -515,9 +496,7 @@ function ouvrirFiche(carte, etat) {
       corps.appendChild(commun.champ('Responsable', selResp));
     }
     const attend = commun.saisie('text', carte.attend || '', { maxlength: '200', placeholder: 'une tâche, ou du texte', autocomplete: 'off' });
-    corps.appendChild(listeTaches(etat, carte));
-    attend.setAttribute('list', LISTE_TACHES);
-    corps.appendChild(commun.champAttente(attend, selResp));
+    corps.appendChild(commun.champAttente(attend, selResp, commun.titresOuverts(etat, carte.id)));
     const gestes = n('div', 'gestes');
     gestes.appendChild(commun.bouton('Enregistrer', 'primary', async () => {
       const p = parametresModification(carte, {
@@ -544,7 +523,7 @@ function ouvrirFiche(carte, etat) {
 
 function ouvrirAjout(etat) {
   fermerFeuille();
-  feuille = commun.feuilleBas(hote, '+ Action', surFermeture);
+  feuille = commun.feuilleBas(hote, '+ Action', surFermeture, { croixSeule: true });
   const corps = feuille.corps;
   const listes = etat.listes || {};
   const titre = commun.saisie('text', '', { maxlength: '300', placeholder: 'l\'action, en une ligne', autocomplete: 'off' });
@@ -576,10 +555,10 @@ function ouvrirAjout(etat) {
   const ech = commun.saisie('date', '');
   lignes.appendChild(commun.champ('Échéance', ech));
   corps.appendChild(lignes);
-  const attend = commun.saisie('text', '', { maxlength: '200', placeholder: 'qui ou quoi', autocomplete: 'off' });
+  const attend = commun.saisie('text', '', { maxlength: '200', placeholder: 'une tâche, ou du texte', autocomplete: 'off' });
   const selResp = commun.champsDuLot4(listes) ? commun.selecteur(commun.CHOIX_RESPONSABLE, 'moi') : null;
   if (selResp) corps.appendChild(commun.champ('Responsable', selResp));
-  corps.appendChild(commun.champAttente(attend, selResp));
+  corps.appendChild(commun.champAttente(attend, selResp, commun.titresOuverts(etat)));
   const texte = document.createElement('textarea');
   texte.maxLength = 200000;
   texte.placeholder = 'contexte, ce qu\'il faut savoir pour la faire (facultatif)';
