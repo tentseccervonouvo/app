@@ -88,15 +88,15 @@ export async function demander(ctx, parametres, annonce) {
  * ni l'un ni l'autre n'est possible. `ouvrirBrief(ligne)` montre le brief.
  */
 export function boutonReunion(ctx, etat, ligne, ouvrirBrief) {
-  const faire = (mot, quoi, action) => {
-    const b = commun.bouton('', 'pilule', action);
+  const faire = (mot, quoi, action, classe = 'pilule') => {
+    const b = commun.bouton('', classe, action);
     b.appendChild(n('span', '', mot));
     b.setAttribute('aria-label', quoi + ligne.titre);
     return b;
   };
   if (ligne.brief) return faire('Brief', 'Lire le brief de ', () => ouvrirBrief(ligne));
   if (!ligne.note || !commun.actionDemandable(etat, 'preparer')) return null;
-  return faire('Prep', 'Préparer ', () => demander(ctx, demandePreparer(ligne), 'Préparation en file · écrite au prochain cycle du Mac'));
+  return faire('Prep', 'Préparer ', () => demander(ctx, demandePreparer(ligne), 'Préparation en file · écrite au prochain cycle du Mac'), 'pilule prep');
 }
 
 /* La feuille du brief d'une réunion, lu à la demande. */
