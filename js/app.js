@@ -117,12 +117,6 @@ function entete(noeud) {
   $('titre').classList.toggle('hors-ecran', !!noeud);
 }
 
-/* Le titre de l'écran ; Aujourd'hui porte la date du téléphone, relue à chaque lecture. */
-function majTitre() {
-  if (!vie.nom) return;
-  dom.texte($('titre'), vie.nom === 'aujourdhui' ? commun.dateCourte(commun.jourLocal()) : ECRANS[vie.nom].titre);
-}
-
 function ouvrirMenu(ouvert) {
   $('menu').hidden = !ouvert;
   $('plus').setAttribute('aria-expanded', String(ouvert));
@@ -162,7 +156,7 @@ async function afficher() {
   dom.vider(main);
   const hote = commun.n('div', 'hote');
   main.appendChild(hote);
-  majTitre();
+  dom.texte($('titre'), def.titre);
   document.title = def.titre;
   for (const b of $('barre').querySelectorAll('[data-aller]')) {
     if (b.dataset.aller === nom) b.setAttribute('aria-current', 'page');
@@ -294,11 +288,10 @@ function majBandeau() {
   const dit = commun.texteBandeau({
     luLe: vie.luLe, enLigne: vie.enLigne, coffre: vie.coffre, nbEnFile, nbEnvoyes, erreur: vie.erreur,
   });
-  // L'heure de lecture seule tient à côté du titre ; le bandeau ne s'ouvre que pour dire plus.
+  // L'heure de lecture seule tient à côté du titre, sauf sur Aujourd'hui où la pastille suffit ; le bandeau ne s'ouvre que pour dire plus.
   const routine = commun.bandeauRoutinier(dit);
-  dom.texte($('lu'), routine ? dit : '');
+  dom.texte($('lu'), routine && vie.nom !== 'aujourdhui' ? dit : '');
   if (!routine) zone.appendChild(commun.n('span', '', dit));
-  majTitre();
   if (vie.coffre === 'verrouille' && vie.nom !== 'reglages') {
     zone.appendChild(commun.bouton('Déverrouiller', 'primary', () => naviguer('reglages')));
   }

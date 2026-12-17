@@ -129,23 +129,35 @@ details.pli > summary { min-height:48px; display:flex; align-items:center; curso
 @keyframes tour { to { transform:rotate(360deg); } }
 
 /* Aujourd'hui */
-.tuiles { display:flex; flex-wrap:wrap; gap:8px; }
-.tuile { display:flex; align-items:baseline; gap:6px; padding:10px 14px; }
+.tuiles { display:flex; gap:8px; }
+.tuile { display:flex; align-items:baseline; gap:6px; padding:10px 12px; }
+/* Une couleur par partie ; le mot dit toujours de quoi il s'agit. */
+.tuile.entree { background:#e3edfb; border-color:#a9c6ee; color:#1e4b87; }
+.tuile.sortie { background:var(--ia-doux); border-color:#cdb9f3; color:#5523b0; }
+.top3 .mini { background:#fdeed3; border-color:#eec583; }
+.reunion .mini { background:#dcf0ec; border-color:#93cbc2; }
 .tuile b { font-size:20px; line-height:1.2; }
 /* Le titre d'une partie, et à droite le bouton qui ouvre l'écran entier. */
 .titre-partie { display:flex; align-items:center; justify-content:space-between; min-height:48px; margin-top:12px; }
-.titre-partie .sec { margin:0; }
+.titre-partie:first-child { margin-top:0; }
+.titre-partie .sec { margin:0; font-size:15px; font-weight:700; letter-spacing:.05em; color:var(--ink); }
 .top3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
 /* Trois actions, ou les réunions du jour, côte à côte : le titre entier est dans l'écran que le bouton ouvre. */
 .mini { min-width:0; min-height:64px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--card);
   display:flex; align-items:center; justify-content:center; text-align:center; font-size:13px; line-height:1.3; }
 .coupe { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; min-width:0;
   overflow-wrap:break-word; hyphens:auto; }
-.reunions { display:grid; grid-template-columns:repeat(auto-fit, minmax(74px, 1fr)); gap:0 6px; }
+.reunions { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px 8px; }
 .reunion { display:flex; flex-direction:column; min-width:0; }
-.reunion .mini { padding:6px 4px; font-size:12px; }
-.heures { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:4px; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.reunion .mini { padding:6px; }
+/* Début, bouton, fin : les deux heures prennent la même largeur, le bouton reste au milieu. */
+.heures { display:flex; flex-wrap:wrap; align-items:center; min-height:48px; overflow-wrap:normal; white-space:nowrap; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
 /* Petit à l'œil, 48 px sous le doigt. */
+.heures > span { flex:1 1 0; }
+.heures .fin { text-align:right; }
+/* Le bouton garde 48 px sous le doigt et déborde un peu sur les heures, pour tenir à 360 px de large. */
+.heures button.pilule { align-self:center; justify-content:center; margin:0 -6px; }
+.heures .pilule span { padding:6px 5px; font-size:11px; }
 button.pilule { align-self:flex-end; display:flex; align-items:center; justify-content:flex-end; flex:none; border:0; background:none; padding:0; }
 .pilule span { font-size:12px; line-height:1; font-weight:600; padding:6px 10px; border-radius:14px; border:1px solid var(--accent); color:var(--accent); background:var(--card); }
 .pied { display:flex; justify-content:flex-end; margin-top:4px; }
@@ -231,9 +243,10 @@ details.col[open] > summary::before { content:"▾"; }
 .envoi { display:flex; gap:8px; margin-top:12px; }
 .envoi button { flex:1; }
 
-/* Agir : la boîte en bas de l'écran, les skills en pastilles au-dessus, la flèche à droite. */
-.page-agir { display:flex; flex-direction:column; align-items:stretch;
-  min-height:calc(100dvh - var(--haut-barre) - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+/* Agir : la saisie juste au-dessus de la barre, les skills en pastilles au-dessus, la flèche à droite.
+   89px : l'en-tête (65) et 12 px de marge en haut comme en bas. La marge négative reprend le blanc de fin de page. */
+.page-agir { display:flex; flex-direction:column; align-items:stretch; margin-bottom:-28px;
+  min-height:calc(100dvh - var(--haut-barre) - 89px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 .composer { margin-top:auto; padding-top:16px; }
 .saisie { display:flex; align-items:flex-end; gap:6px; padding:5px; background:var(--card);
   border:1px solid var(--line); border-radius:28px; box-shadow:var(--ombre); }

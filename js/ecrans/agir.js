@@ -87,8 +87,8 @@ function boite(etat) {
   }
   const a = (liste || []).find((x) => String(x.nom) === choisie) || null;
   if (!a) choisie = '';
+  const puces = n('div', 'chips');
   if (liste && liste.length) {
-    const puces = n('div', 'chips');
     for (const x of liste) {
       const nom = String(x.nom);
       const b = commun.bouton(String(x.libelle || nom), nom === choisie ? 'chip on' : 'chip', () => {
@@ -99,7 +99,6 @@ function boite(etat) {
       b.setAttribute('aria-pressed', nom === choisie ? 'true' : 'false');
       puces.appendChild(b);
     }
-    zone.appendChild(puces);
   }
 
   const auMac = !!a && !!DEMANDES[a.nom] && commun.actionDemandable(etat, a.nom);
@@ -113,12 +112,17 @@ function boite(etat) {
   texte.addEventListener('input', () => { saisie = texte.value; });
   zoneTexte = texte;
   ligne.appendChild(texte);
-  zone.appendChild(ligne);
+  // L'aide d'abord, puis les skills, et la saisie tout en bas.
+  const finir = () => {
+    if (puces.firstChild) zone.appendChild(puces);
+    zone.appendChild(ligne);
+    return zone;
+  };
 
   if (auMac) {
     ligne.appendChild(envoyerAuMac(a));
     zone.appendChild(n('p', 'aide', 'Le Mac la sert à son prochain cycle.'));
-    return zone;
+    return finir();
   }
   const depot = depotVault();
   const adresses = a ? liens.adressesSession(depot, String(a.commande || '')) : liens.adressesSession(depot);
@@ -126,14 +130,14 @@ function boite(etat) {
     zone.appendChild(n('p', 'aide', depot
       ? 'Cette skill ne se lance pas d\'ici.'
       : 'Lien indisponible : vérifie le dépôt du vault dans Réglages.'));
-    return zone;
+    return finir();
   }
   const fleche = lienQuiCopie(adresses.app, '↑', 'primary envoyer');
   fleche.setAttribute('aria-label', 'Envoyer dans Claude');
   ligne.appendChild(fleche);
   zone.appendChild(n('p', 'aide', 'Claude s\'ouvre et ton texte est copié : colle-le dans la session.'));
   zone.appendChild(lienQuiCopie(adresses.web, 'Ouvrir sur le web', 'discret'));
-  return zone;
+  return finir();
 }
 
 function rendre() {

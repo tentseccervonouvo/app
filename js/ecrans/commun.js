@@ -106,14 +106,6 @@ export function heureLue(luLe, maintenant = new Date()) {
   return deux(d.getDate()) + '.' + deux(d.getMonth() + 1) + ' à ' + heure;
 }
 
-const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-
-/* « 10 nov. 26 » : le titre d'Aujourd'hui. */
-export function dateCourte(jour) {
-  const [a, m, j] = String(jour).split('-').map(Number);
-  return j + ' ' + MOIS[m - 1] + ' ' + String(a).slice(2);
-}
-
 /* L'heure d'un horodatage du vault (`2026-08-04T09:00`), sans conversion de fuseau. */
 export function heureDe(valeur) {
   const m = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/.exec(String(valeur || ''));

@@ -1,6 +1,6 @@
 /*
  * Écran Aujourd'hui (L1-20 ; contrat §9.4 ; docs/app-v2/lot4-conception.md, §11, d'après le
- * croquis du 2026-12-16). Dans l'ordre : ce qui attend dans Entrée et Sortie, les trois actions
+ * croquis du 2026-12-16). En tête, ce qui attend dans Entrée et Sortie ; puis les trois actions
  * les plus importantes, les réunions du jour, les points clés du brief.
  * Le brief est rendu par markdown.rendre du noyau, jamais comme du HTML.
  */
@@ -50,8 +50,8 @@ function surFermeture() {
   rendre();
 }
 
-function tuile(nb, mot, aide, action) {
-  const t = commun.bouton('', 'tuile', action);
+function tuile(nb, mot, aide, classe, action) {
+  const t = commun.bouton('', 'tuile ' + classe, action);
   t.appendChild(n('b', '', String(nb)));
   t.appendChild(n('span', '', mot));
   if (aide) t.setAttribute('aria-label', nb + ' ' + mot + aide);
@@ -117,13 +117,15 @@ function partieCalendrier(etat, jour) {
   for (const l of lignes) {
     const c = n('div', 'reunion');
     const h = n('div', 'heures');
-    for (const x of calendrier.heuresDe(l)) h.appendChild(n('span', '', x));
+    const [debut, fin] = calendrier.heuresDe(l);
+    h.appendChild(n('span', '', debut));
+    const b = calendrier.boutonReunion(contexte, etat, l, ouvrirBriefReunion);
+    if (b) h.appendChild(b);
+    h.appendChild(n('span', 'fin', fin));
     c.appendChild(h);
     const boite = n('div', 'mini');
     boite.appendChild(n('span', 'coupe', l.titre));
     c.appendChild(boite);
-    const b = calendrier.boutonReunion(contexte, etat, l, ouvrirBriefReunion);
-    if (b) c.appendChild(b);
     zone.appendChild(c);
   }
   hote.appendChild(zone);
@@ -161,29 +163,31 @@ function rendre() {
   while (hote.firstChild) hote.removeChild(hote.firstChild);
   // App verrouillée : « verrouillée » et l'heure de la dernière lecture, rien d'autre.
   if (contexte.verrouille()) {
+    contexte.entete(null);
     commun.vueVerrouillee(hote, contexte);
     return;
   }
   const etat = (contexte.etat.courant() || {}).etat;
   const jour = commun.jourLocal();
   if (!etat) {
+    contexte.entete(null);
     hote.appendChild(n('p', 'aide', 'Aucun état lu pour l\'instant.'));
     return;
   }
 
   const tuiles = n('div', 'tuiles');
   const nb = attenteEntree(etat);
-  tuiles.appendChild(tuile(nb, nb > 1 ? 'Entrées' : 'Entrée', ' à valider', () => contexte.naviguer('inbox', { onglet: 'entree' })));
+  tuiles.appendChild(tuile(nb, nb > 1 ? 'Entrées' : 'Entrée', ' à valider', 'entree', () => contexte.naviguer('inbox', { onglet: 'entree' })));
   if (commun.sortiePresente(etat)) {
     const nbSortie = commun.attenteSortie(etat);
-    tuiles.appendChild(tuile(nbSortie, nbSortie > 1 ? 'Sorties' : 'Sortie', ' à valider', () => contexte.naviguer('inbox', { onglet: 'sortie' })));
+    tuiles.appendChild(tuile(nbSortie, nbSortie > 1 ? 'Sorties' : 'Sortie', ' à valider', 'sortie', () => contexte.naviguer('inbox', { onglet: 'sortie' })));
   }
+  contexte.entete(tuiles);
   // Les textes reçus par le partage, tant qu'il en reste à reprendre.
   const nbPartages = typeof contexte.nbPartages === 'function' ? Number(contexte.nbPartages()) || 0 : 0;
   if (nbPartages) {
-    tuiles.appendChild(tuile(nbPartages, nbPartages > 1 ? 'Textes reçus à reprendre' : 'Texte reçu à reprendre', '', () => contexte.naviguer('texte-recu')));
+    hote.appendChild(tuile(nbPartages, nbPartages > 1 ? 'Textes reçus à reprendre' : 'Texte reçu à reprendre', '', '', () => contexte.naviguer('texte-recu')));
   }
-  hote.appendChild(tuiles);
 
   partieActions(etat, jour);
   partieCalendrier(etat, jour);
