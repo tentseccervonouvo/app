@@ -329,7 +329,8 @@ function corpsDe(x) {
       zone.appendChild(n('div', 'extrait texte-libre', texte));
     } else {
       const md = n('div', 'md');
-      md.appendChild(markdown.rendre(texte));
+      // Le texte entier relu dans le vault n'a pas d'affichage préparé ; l'extrait de l'état, si.
+      md.appendChild(markdown.rendreBrief(entier === null ? x.affichage : null, texte, commun.ouvrirSource(contexte)));
       zone.appendChild(md);
     }
   }

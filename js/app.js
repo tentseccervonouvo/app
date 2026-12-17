@@ -19,18 +19,21 @@ import * as inbox from './ecrans/inbox.js';
 import * as taches from './ecrans/taches.js';
 import * as agir from './ecrans/agir.js';
 import * as decisions from './ecrans/decisions.js';
+import * as calendrier from './ecrans/calendrier.js';
 import * as capture from './ecrans/capture.js';
 import * as texteRecu from './ecrans/texte-recu.js';
 import * as feuilleEtat from './ecrans/etat.js';
 import * as reglages from './ecrans/reglages.js';
 
-// Les écrans, par fragment d'adresse (§9.4 ; Agir : contrat du lot 3, §6.3).
+// Les écrans, par fragment d'adresse (§9.4 ; Agir : contrat du lot 3, §6.3). Agir, Décisions
+// et Calendrier s'ouvrent par le menu ⋮.
 const ECRANS = {
   aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui' },
   inbox: { module: inbox, titre: 'Inbox' },
   taches: { module: taches, titre: 'Actions' },
   agir: { module: agir, titre: 'Agir' },
   decisions: { module: decisions, titre: 'Décisions' },
+  calendrier: { module: calendrier, titre: 'Calendrier' },
   capture: { module: capture, titre: 'Capturer' },
   'texte-recu': { module: texteRecu, titre: 'Texte reçu' },
   reglages: { module: reglages, titre: 'Réglages' },
@@ -77,6 +80,7 @@ const ctx = {
   apresDeverrouillage: () => apresDeverrouillage(),
   demanderEmpreinte: () => demanderEmpreinte(),
   params: () => vie.params,
+  entete,
   ouvrirFeuille,
   fermerFeuille,
   relire: () => chargerEtat(true),
@@ -99,6 +103,29 @@ function reprendreAnnulables() {
       jusqua: commun.instant(e.pas_avant),
     });
   }
+}
+
+/* ------------------------------ En-tête et menu ⋮ ------------------------------ */
+
+/* Ce qu'un écran pose en tête à la place du titre ; null rend le titre. */
+function entete(noeud) {
+  const zone = $('entete');
+  dom.vider(zone);
+  if (noeud) zone.appendChild(noeud);
+  zone.hidden = !noeud;
+  $('lu').hidden = !!noeud;
+  $('titre').classList.toggle('hors-ecran', !!noeud);
+}
+
+/* Le titre de l'écran ; Aujourd'hui porte la date du téléphone, relue à chaque lecture. */
+function majTitre() {
+  if (!vie.nom) return;
+  dom.texte($('titre'), vie.nom === 'aujourdhui' ? commun.dateCourte(commun.jourLocal()) : ECRANS[vie.nom].titre);
+}
+
+function ouvrirMenu(ouvert) {
+  $('menu').hidden = !ouvert;
+  $('plus').setAttribute('aria-expanded', String(ouvert));
 }
 
 /* -------------------------------- Routeur -------------------------------- */
@@ -127,18 +154,23 @@ async function afficher() {
     try { ancien.demonter(); } catch (err) { /* un écran qui se démonte mal n'empêche pas le suivant */ }
   }
   commun.fermerFeuillesBas();
+  ouvrirMenu(false);
+  entete(null);
   const def = ECRANS[nom];
   vie.nom = nom;
   const main = $('ecran');
   dom.vider(main);
   const hote = commun.n('div', 'hote');
   main.appendChild(hote);
-  dom.texte($('titre'), def.titre);
+  majTitre();
   document.title = def.titre;
   for (const b of $('barre').querySelectorAll('[data-aller]')) {
     if (b.dataset.aller === nom) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
+  // Un écran du menu marque ⋮ dans la barre.
+  if (['agir', 'decisions', 'calendrier'].includes(nom)) $('plus').setAttribute('aria-current', 'true');
+  else $('plus').removeAttribute('aria-current');
   window.scrollTo(0, 0);
   majPartages();
   try {
@@ -259,9 +291,14 @@ function majBandeau() {
   const nbEnvoyes = vie.entrees.filter((e) => e.etat === 'envoye').length;
   const zone = $('bandeau-texte');
   dom.vider(zone);
-  zone.appendChild(commun.n('span', '', commun.texteBandeau({
+  const dit = commun.texteBandeau({
     luLe: vie.luLe, enLigne: vie.enLigne, coffre: vie.coffre, nbEnFile, nbEnvoyes, erreur: vie.erreur,
-  })));
+  });
+  // L'heure de lecture seule tient à côté du titre ; le bandeau ne s'ouvre que pour dire plus.
+  const routine = commun.bandeauRoutinier(dit);
+  dom.texte($('lu'), routine ? dit : '');
+  if (!routine) zone.appendChild(commun.n('span', '', dit));
+  majTitre();
   if (vie.coffre === 'verrouille' && vie.nom !== 'reglages') {
     zone.appendChild(commun.bouton('Déverrouiller', 'primary', () => naviguer('reglages')));
   }
@@ -274,6 +311,7 @@ function majBandeau() {
   } else if (vie.suspendue) {
     zone.appendChild(commun.bouton('Envoi suspendu : voir', 'danger', () => ouvrirFeuille()));
   }
+  zone.hidden = !zone.firstChild;
   dom.texte($('pastille-texte'), commun.textePastille({
     luLe: vie.luLe, enLigne: vie.enLigne, coffre: vie.coffre, nbAttente: nbEnFile + nbEnvoyes,
   }));
@@ -397,13 +435,24 @@ function evenements() {
     b.addEventListener('click', () => {
       // Capturer, touché pendant une capture, garde la saisie en cours à l'écran.
       if (b.dataset.aller === 'capture' && vie.nom === 'capture') return;
+      ouvrirMenu(false);
       naviguer(b.dataset.aller);
     });
   }
+  $('plus').addEventListener('click', () => ouvrirMenu($('menu').hidden));
+  // Un toucher ailleurs referme le menu ; le bouton ⋮ a déjà le sien.
+  document.addEventListener('click', (ev) => {
+    if (!$('menu').hidden && !$('menu').contains(ev.target) && !$('plus').contains(ev.target)) ouvrirMenu(false);
+  });
   $('pastille').addEventListener('click', ouvrirFeuille);
   $('voile').addEventListener('click', fermerFeuille);
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && vie.feuilleOuverte) fermerFeuille();
+    if (ev.key !== 'Escape') return;
+    if (vie.feuilleOuverte) fermerFeuille();
+    if (!$('menu').hidden) {
+      ouvrirMenu(false);
+      $('plus').focus();
+    }
   });
   window.addEventListener('online', () => {
     vie.enLigne = true;

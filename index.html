@@ -17,6 +17,8 @@
 <header id="bandeau">
   <div class="barre-haut">
     <h1 id="titre">Aujourd'hui</h1>
+    <span id="lu" class="lu"></span>
+    <div id="entete" class="entete" hidden></div>
     <button type="button" id="pastille" class="pastille" aria-haspopup="dialog" aria-controls="feuille"><span class="pt" aria-hidden="true"></span><span id="pastille-texte">État</span></button>
   </div>
   <div id="bandeau-texte" class="bandeau-sync"></div>
@@ -28,11 +30,16 @@
 <section id="feuille" class="feuille" role="dialog" aria-modal="true" aria-labelledby="feuille-titre" hidden></section>
 
 <nav id="barre" class="bas" aria-label="Navigation">
-  <button type="button" data-aller="aujourdhui"><span class="ic" aria-hidden="true">☀</span><span>Aujourd'hui</span></button>
+  <button type="button" data-aller="aujourdhui" aria-label="Aujourd'hui"><span class="ic" aria-hidden="true">☀</span><span aria-hidden="true">Ajd</span></button>
   <button type="button" data-aller="inbox"><span class="ic" aria-hidden="true">⇅</span><span>Inbox</span><span class="badge" id="badge-inbox" hidden></span></button>
   <button type="button" id="capturer" class="capturer" data-aller="capture" aria-label="Capturer"><span aria-hidden="true">+</span></button>
   <button type="button" data-aller="taches"><span class="ic" aria-hidden="true">☰</span><span>Actions</span></button>
-  <button type="button" data-aller="agir"><span class="ic" aria-hidden="true">✦</span><span>Agir</span></button>
+  <button type="button" id="plus" aria-label="Plus" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><span class="ic" aria-hidden="true">⋮</span></button>
+  <div id="menu" class="menu" hidden>
+    <button type="button" data-aller="agir"><span class="ic" aria-hidden="true">✦</span><span>Agir</span></button>
+    <button type="button" data-aller="decisions"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h12l-3 4 3 4H6"/></svg><span>Décisions</span></button>
+    <button type="button" data-aller="calendrier"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Calendrier</span></button>
+  </div>
 </nav>
 
 <div id="annonce" class="annonce" role="status" aria-live="polite"></div>

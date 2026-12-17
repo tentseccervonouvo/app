@@ -26,6 +26,11 @@ const LISTE = /^( *)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
 const LIEN = /!?\[([^\]\n]*)\]\(([^()\s]*)(?:[ \t]+"[^"\n]*")?\)/y;
 const ECHAPPABLE = /[\\`*_{}[\]()#+\-.!|>~<]/;
 
+const MARQUE = /\[\^(\d{1,4})\]/y;
+
+// Le rendu est synchrone : cette fonction ne vaut que le temps d'un appel à rendre.
+let appelDeSource = null;
+
 function noeud(tag) { return document.createElement(tag); }
 function texte(t) { return document.createTextNode(t); }
 
@@ -77,6 +82,17 @@ function enLigne(s, parent, profondeur) {
         i += n;
       }
       continue;
+    }
+    if (appelDeSource && c === '[' && s[i + 1] === '^') {
+      MARQUE.lastIndex = i;
+      const m = MARQUE.exec(s);
+      const b = m && appelDeSource(parseInt(m[1], 10));
+      if (b) {
+        verser();
+        parent.appendChild(b);
+        i += m[0].length;
+        continue;
+      }
     }
     if (c === '[' && s[i + 1] === '[') {
       const fin = chercher(']]', i + 2);
@@ -289,7 +305,57 @@ function blocs(lignes, parent, profondeur) {
   }
 }
 
-export function rendre(source) {
+/*
+ * Un brief dont l'état porte l'affichage { corps, sources } (scripts/references.py) : les
+ * marques [^1] deviennent des appels (1), et la liste des sources est repliée en bas.
+ * Toucher un appel ouvre la liste. `ouvrir(chemin, libelle)` rend l'élément qui ouvre la
+ * note d'une source ; sans lui, ou sans chemin, la source reste un texte. Sans affichage lisible, le texte passe par rendre.
+ */
+export function rendreBrief(affichage, repli, ouvrir) {
+  const sources = affichage && Array.isArray(affichage.sources) ? affichage.sources : [];
+  if (!sources.length || typeof affichage.corps !== 'string') return rendre(repli);
+  const details = noeud('details');
+  details.className = 'sources';
+  const resume = noeud('summary');
+  resume.textContent = 'Sources (' + sources.length + ')';
+  details.appendChild(resume);
+  const ol = noeud('ol');
+  const chemins = Array.isArray(affichage.chemins) ? affichage.chemins : [];
+  const lignes = sources.map((s, k) => {
+    const li = noeud('li');
+    if (ouvrir && typeof chemins[k] === 'string' && chemins[k]) li.appendChild(ouvrir(chemins[k], String(s)));
+    else li.textContent = String(s);
+    ol.appendChild(li);
+    return li;
+  });
+  details.appendChild(ol);
+  const appel = (num) => {
+    const b = noeud('button');
+    b.type = 'button';
+    b.className = 'ref';
+    b.textContent = '(' + num + ')';
+    b.addEventListener('click', () => {
+      details.open = true;
+      lignes.forEach((li, k) => { li.className = k === num - 1 ? 'visee' : ''; });
+      lignes[num - 1].scrollIntoView({ block: 'nearest' });
+    });
+    return b;
+  };
+  const fragment = rendre(affichage.corps, (num) => (num >= 1 && num <= sources.length ? appel(num) : null));
+  fragment.appendChild(details);
+  return fragment;
+}
+
+export function rendre(source, appel) {
+  appelDeSource = typeof appel === 'function' ? appel : null;
+  try {
+    return rendreTexte(source);
+  } finally {
+    appelDeSource = null;
+  }
+}
+
+function rendreTexte(source) {
   const fragment = document.createDocumentFragment();
   let t = typeof source === 'string' ? source : (source === undefined || source === null ? '' : String(source));
   const coupe = t.length > TAILLE_MAX_RENDU;

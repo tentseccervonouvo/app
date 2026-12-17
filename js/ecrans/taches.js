@@ -1,11 +1,11 @@
 /*
  * Écran Actions (L1-23, L1-17 ; contrat §9.4 ; lot 2 : L2-04, L2-05 ; lot 3 : L3-29 ;
- * docs/app-v2/lot4-conception.md, §1).
+ * docs/app-v2/lot4-conception.md, §1 et §11).
  *
- * La bande Express en haut, hors classement, puis les autres cartes par urgence, importance
- * ou taille : une dimension seule, ou deux croisées. Le choix reste sur ce téléphone et
- * n'écrit rien dans le vault. L'urgence se calcule sur la date du téléphone, jamais stockée.
- * Sections repliables ; aucun balayage, chaque geste a son bouton dans la fiche de la carte.
+ * En tête : « + Action », puis le choix Importance | Urgence. Dessous, des sections repliables :
+ * Express, hors classement, les valeurs de la vue choisie, puis Done. Le choix reste sur ce
+ * téléphone et n'écrit rien dans le vault. L'urgence se calcule sur la date du téléphone, jamais
+ * stockée. Aucun balayage, chaque geste a son bouton dans la fiche de la carte.
  * Ni archivage ni objectif sur le téléphone.
  * Une carte garde sa place jusqu'au nouvel état et porte le badge de son geste (T28).
  */
@@ -20,7 +20,7 @@ const { n } = commun;
 /*
  * Les trois dimensions, libellés du Mac (`kanban_add.URGENCES`, `kanban_add.BY_STATUS`).
  * Une taille vide est une carte non dimensionnée. Une carte à classer (colonne Inbox) se range
- * avec Backlog, et son tag le dit. Les cartes Express sont dans leur bande.
+ * avec Backlog, et son tag le dit. Les cartes Express ont leur section. La taille n'est qu'un tag.
  */
 export const DIMENSIONS = Object.freeze([
   { cle: 'urgence', nom: 'Urgence', valeurs: [['today', 'Today'], ['semaine', 'This week'], ['plus_tard', 'Later']] },
@@ -29,8 +29,8 @@ export const DIMENSIONS = Object.freeze([
 ]);
 const A_CLASSER = ['inbox', 'À classer'];
 const EN_RETARD = ['late', 'Late']; // le tag d'une échéance passée : la carte reste dans Today
-export const VUE_PAR_DEFAUT = Object.freeze({ a: 'urgence', b: '' });
-const CLE_VUE = 'vue_actions'; // dans le magasin `reglages` : deux noms de dimension, rien du vault
+export const VUES = Object.freeze(['importance', 'urgence']); // la première est celle par défaut
+const CLE_VUE = 'vue_actions'; // dans le magasin `reglages` : un nom de dimension, rien du vault
 
 /* ------------------------------ Fonctions pures ------------------------------ */
 
@@ -69,7 +69,7 @@ export function importanceDe(colonne) {
   return connus.includes(colonne.slug) ? colonne.slug : 'inbox';
 }
 
-/* Vrai pour une carte ouverte de moins de 5 minutes : elle est dans la bande du haut. */
+/* Vrai pour une carte ouverte de moins de 5 minutes : elle est dans la section du haut. */
 function estExpress(carte) {
   return carte.importance !== 'done' && (carte.taille === commun.TAILLE_EXPRESS || carte.colonne === 'Express');
 }
@@ -80,33 +80,15 @@ export function responsableDe(carte) {
   return ['moi', 'ia', 'delegue'].includes(carte.responsable) ? carte.responsable : '';
 }
 
-/* Les dimensions à proposer : la taille seulement si l'état la porte. */
-export function dimensionsDe(etat) {
-  const colonnes = (etat && etat.taches && etat.taches.colonnes) || [];
-  const taille = colonnes.some((c) => (c.cartes || []).some((k) => typeof k.taille === 'string'));
-  return DIMENSIONS.filter((d) => d.cle !== 'taille' || taille);
+/* La vue à montrer : celle qui est demandée si elle existe, sinon celle par défaut. */
+export function vueAdmise(vue) {
+  return VUES.includes(vue) ? vue : VUES[0];
 }
 
-/* La vue à montrer : celle qui est demandée si l'état le permet, sinon la plus proche. */
-export function vueAdmise(vue, dimensions) {
-  const connue = (cle) => dimensions.some((d) => d.cle === cle);
-  const a = vue && connue(vue.a) ? vue.a : VUE_PAR_DEFAUT.a;
-  const b = vue && connue(vue.b) && vue.b !== a ? vue.b : '';
-  return { a, b };
-}
-
-/*
- * Les cartes rangées selon une vue : {express, lignes, faites, dimA, dimB}. `lignes` a une entrée
- * par valeur de la première dimension : {valeur, nom, cartes, cellules}. `cellules` croise la
- * seconde, [] dans une vue simple. Chaque carte n'y est qu'une fois, et reçoit `colonne`,
- * `importance`, `urgence` et `tard`.
- * Tri : l'échéance, sans date à la fin, puis l'importance, puis l'ordre du fichier.
- */
-export function classer(etat, jour, vue) {
-  const colonnes = (etat && etat.taches && etat.taches.colonnes) || [];
-  const importances = DIMENSIONS[1].valeurs.map((v) => v[0]).concat(A_CLASSER[0]);
+/* Toutes les cartes de l'état, chacune avec `colonne`, `importance`, `urgence`, `tard` et `rang`. */
+function cartesDe(etat, jour) {
   const cartes = [];
-  for (const col of colonnes) {
+  for (const col of (etat && etat.taches && etat.taches.colonnes) || []) {
     const importance = importanceDe(col);
     for (const k of col.cartes || []) {
       const e = String(k.echeance || '');
@@ -115,38 +97,52 @@ export function classer(etat, jour, vue) {
       }));
     }
   }
-  const cle = (k) => k.echeance || '9999-99-99';
+  return cartes;
+}
+
+const RANG_IMPORTANCE = DIMENSIONS[1].valeurs.map((v) => v[0]).concat(A_CLASSER[0]);
+const echeanceOuFin = (k) => k.echeance || '9999-99-99';
+
+/*
+ * Les cartes rangées selon une vue : {express, lignes, faites}. `lignes` a une entrée par valeur
+ * de la dimension : {valeur, nom, cartes}. Chaque carte n'est qu'à un endroit.
+ * Tri : l'échéance, sans date à la fin, puis l'importance, puis l'ordre du fichier.
+ */
+export function classer(etat, jour, vue) {
+  const cartes = cartesDe(etat, jour);
   const triees = (liste) => liste.slice().sort((x, y) => {
-    if (cle(x) !== cle(y)) return cle(x) < cle(y) ? -1 : 1;
-    return (importances.indexOf(x.importance) - importances.indexOf(y.importance)) || (x.rang - y.rang);
+    if (echeanceOuFin(x) !== echeanceOuFin(y)) return echeanceOuFin(x) < echeanceOuFin(y) ? -1 : 1;
+    return (RANG_IMPORTANCE.indexOf(x.importance) - RANG_IMPORTANCE.indexOf(y.importance)) || (x.rang - y.rang);
   });
-  const de = (nom) => DIMENSIONS.find((d) => d.cle === nom) || null;
-  const valeur = (k, d) => {
-    let v = d.cle === 'taille' ? String(k.taille || '') : k[d.cle];
-    if (v === A_CLASSER[0]) v = 'backlog';
-    return d.valeurs.some((x) => x[0] === v) ? v : d.valeurs[d.valeurs.length - 1][0];
-  };
-  const dimA = de(vue.a);
-  const dimB = vue.b ? de(vue.b) : null;
+  const valeur = (k) => (k[vue] === A_CLASSER[0] ? 'backlog' : k[vue]);
   const ouvertes = triees(cartes.filter((k) => !estExpress(k) && k.importance !== 'done'));
   return {
-    dimA,
-    dimB,
     express: triees(cartes.filter(estExpress)),
     faites: cartes.filter((k) => k.importance === 'done'),
-    lignes: dimA.valeurs.map(([v, nom]) => {
-      const siennes = ouvertes.filter((k) => valeur(k, dimA) === v);
-      return {
-        valeur: v,
-        nom,
-        cartes: siennes,
-        cellules: dimB ? dimB.valeurs.map(([w, nomB]) => ({ valeur: w, nom: nomB, cartes: siennes.filter((k) => valeur(k, dimB) === w) })) : [],
-      };
-    }),
+    lignes: DIMENSIONS.find((d) => d.cle === vue).valeurs
+      .map(([v, nom]) => ({ valeur: v, nom, cartes: ouvertes.filter((k) => valeur(k) === v) })),
   };
 }
 
-/* Les tags d'une carte ouverte : [[dimension, valeur, libellé]]. La bande Express dit
+/*
+ * Les trois actions les plus importantes, dans l'ordre du board (`taches.principales`) :
+ * l'importance, puis ce qui est échu ou dû ce jour, puis ce qui n'attend rien, puis l'échéance.
+ * Une action faite, déléguée ou confiée à l'IA n'y est pas.
+ */
+export function principales(etat, jour) {
+  const cle = (k) => [RANG_IMPORTANCE.indexOf(k.importance), k.urgence === 'today' ? 0 : 1,
+    k.attend && k.attend_faite !== true ? 1 : 0, echeanceOuFin(k), k.rang];
+  return cartesDe(etat, jour)
+    .filter((k) => k.importance !== 'done' && k.faite !== true && !['ia', 'delegue'].includes(responsableDe(k)))
+    .map((k) => [cle(k), k])
+    .sort(([a], [b]) => {
+      const i = a.findIndex((v, j) => v !== b[j]);
+      return i < 0 ? 0 : a[i] < b[i] ? -1 : 1;
+    })
+    .slice(0, 3).map(([, k]) => k);
+}
+
+/* Les tags d'une carte ouverte : [[dimension, valeur, libellé]]. La section Express dit
    déjà la taille de ses cartes ; une taille absente de l'état n'est pas dite. */
 export function tagsDe(carte) {
   if (carte.importance === 'done') return [];
@@ -257,8 +253,8 @@ export function erreurAction(s) {
 
 let hote = null;
 let contexte = null;
-let plis = new Map();    // sections dépliées ou repliées à la main, le temps de la session
-let vue = null;          // la vue choisie, lue une fois dans `reglages`
+const plis = new Map();  // sections dépliées ou repliées à la main, le temps de la session
+let vue = '';            // la vue choisie, lue une fois dans `reglages`
 let feuille = null;      // feuille du bas ouverte (fiche ou + Action)
 let enRetard = false;
 let entreesCourantes = [];
@@ -624,35 +620,39 @@ async function lireVue() {
   } catch (err) {
     lue = null;
   }
-  if (!vue) vue = lue ? { a: lue.a, b: lue.b } : Object.assign({}, VUE_PAR_DEFAUT);
+  if (!vue) vue = vueAdmise(lue && lue.a);
 }
 
-async function changerVue(neuve, rendreLeFocus) {
+async function changerVue(neuve) {
   vue = neuve;
   try {
-    await stockage.ecrire('reglages', { cle: CLE_VUE, a: vue.a, b: vue.b });
+    await stockage.ecrire('reglages', { cle: CLE_VUE, a: vue });
   } catch (err) {
     contexte.annoncer('Vue non gardée pour la prochaine fois : ' + commun.messageErreur(err));
   }
   await rendre();
-  rendreLeFocus();
+  const actif = boutonsVue.get(vue);
+  if (actif) actif.focus();
 }
 
-let selecteurs = {};
+const boutonsVue = new Map();
 
-/* Les deux sélecteurs de la vue. */
-function choixVue(dimensions, admise) {
-  const zone = n('div', 'ligne-champs vues');
-  const options = (liste) => liste.map((d) => ({ valeur: d.cle, libelle: d.nom }));
-  const a = commun.selecteur(options(dimensions), admise.a);
-  const b = commun.selecteur([{ valeur: '', libelle: 'rien' }]
-    .concat(options(dimensions.filter((d) => d.cle !== admise.a))), admise.b);
-  a.addEventListener('change', () => changerVue(vueAdmise({ a: a.value, b: b.value }, dimensions), () => selecteurs.a.focus()));
-  b.addEventListener('change', () => changerVue(vueAdmise({ a: a.value, b: b.value }, dimensions), () => selecteurs.b.focus()));
-  selecteurs = { a, b };
-  zone.appendChild(commun.champ('Vue', a));
-  zone.appendChild(commun.champ('Croisée avec', b));
-  return zone;
+/* Ce que l'écran pose dans l'en-tête, à la place du titre : ajouter, et choisir la vue. */
+function tete(etat) {
+  const barre = n('div', 'tete-actions');
+  barre.appendChild(commun.bouton('+ Action', 'ajouter', () => ouvrirAjout(etat)));
+  const seg = n('div', 'seg');
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Ranger par');
+  for (const cle of VUES) {
+    const b = commun.bouton(DIMENSIONS.find((d) => d.cle === cle).nom, cle === vue ? 'on' : '',
+      () => (cle === vue ? undefined : changerVue(cle)));
+    b.setAttribute('aria-pressed', String(cle === vue));
+    boutonsVue.set(cle, b);
+    seg.appendChild(b);
+  }
+  barre.appendChild(seg);
+  return barre;
 }
 
 function carteAffichee(carte, etat) {
@@ -664,55 +664,15 @@ function carteAffichee(carte, etat) {
   return k;
 }
 
-function section(cle, nom, cartes, parDefaut, sous) {
+function section(cle, nom, cartes, parDefaut, etat) {
   const d = n('details', 'col');
   d.open = plis.has(cle) ? plis.get(cle) : parDefaut;
   // Seul un toucher se retient : poser `open` ici déclenche aussi `toggle`.
   d.addEventListener('toggle', () => { if (d.open !== (plis.has(cle) ? plis.get(cle) : parDefaut)) plis.set(cle, d.open); });
-  const sommaire = n('summary', '', nom + ' · ' + cartes.length);
-  if (sous) sommaire.appendChild(n('span', 'sous', sous));
-  d.appendChild(sommaire);
+  d.appendChild(n('summary', '', nom + ' · ' + cartes.length));
+  if (!cartes.length) d.appendChild(n('p', 'vide', 'Aucune carte.'));
+  for (const carte of cartes) d.appendChild(carteAffichee(carte, etat));
   return d;
-}
-
-function allerA(d, cible) {
-  d.open = true;
-  cible.scrollIntoView({ block: 'start' });
-}
-
-/*
- * Le croisement tient sur un écran étroit en deux temps : ce tableau des nombres, entier à
- * l'écran, puis les cartes en sections empilées. Toucher un nombre amène à ses cartes.
- */
-function tableauNombres(rangees, cellules) {
-  const t = n('table', 'croisement');
-  const tete = n('tr', '');
-  tete.appendChild(n('td', ''));
-  for (const c of rangees[0].cellules) {
-    const th = n('th', '', c.nom);
-    th.setAttribute('scope', 'col');
-    tete.appendChild(th);
-  }
-  t.appendChild(tete);
-  for (const l of rangees) {
-    const tr = n('tr', '');
-    const th = n('th', '', l.nom);
-    th.setAttribute('scope', 'row');
-    tr.appendChild(th);
-    for (const c of l.cellules) {
-      const td = n('td', '');
-      if (c.cartes.length) {
-        const b = commun.bouton(String(c.cartes.length), '', () => { const x = cellules.get(l.valeur + ':' + c.valeur); allerA(x.d, x.zone); });
-        b.setAttribute('aria-label', l.nom + ', ' + c.nom + ' : ' + c.cartes.length + (c.cartes.length > 1 ? ' cartes' : ' carte'));
-        td.appendChild(b);
-      } else {
-        td.appendChild(n('span', 'muted', '0'));
-      }
-      tr.appendChild(td);
-    }
-    t.appendChild(tr);
-  }
-  return t;
 }
 
 async function rendre() {
@@ -728,75 +688,45 @@ async function rendre() {
   if (cible !== hote || feuille) return;
   while (cible.firstChild) cible.removeChild(cible.firstChild);
   if (contexte.verrouille()) {
+    contexte.entete(null);
     commun.vueVerrouillee(cible, contexte);
     return;
   }
-  const courant = contexte.etat.courant() || {};
-  const etat = courant.etat;
+  const etat = (contexte.etat.courant() || {}).etat;
   if (!etat || !etat.taches) {
+    contexte.entete(null);
     cible.appendChild(n('p', 'aide', 'Aucun tableau lu pour l\'instant.'));
     return;
   }
-  const dimensions = dimensionsDe(etat);
-  const admise = vueAdmise(vue, dimensions);
-  const r = classer(etat, commun.jourLocal(), admise);
-
-  const barre = n('div', 'barre-taches');
-  barre.appendChild(commun.bouton('+ Action', '', () => ouvrirAjout(etat)));
-  cible.appendChild(barre);
-
-  const remplir = (zone, cartes) => {
-    if (!cartes.length) zone.appendChild(n('p', 'vide', 'Aucune carte.'));
-    for (const carte of cartes) zone.appendChild(carteAffichee(carte, etat));
-  };
-  const bande = section('express', 'Express', r.express, true, commun.SOUS_TITRE_EXPRESS);
-  bande.classList.add('bande');
-  remplir(bande, r.express);
-  cible.appendChild(bande);
-
-  cible.appendChild(choixVue(dimensions, admise));
-  const apres = [];
-  const cellules = new Map();
-  const saut = n('div', 'saut');
-  r.lignes.forEach((l, i) => {
-    const d = section(admise.a + ':' + l.valeur, l.nom, l.cartes, i === 0);
-    if (r.dimB) {
-      const rangee = n('div', 'cellules');
-      for (const c of l.cellules) {
-        const zone = n('div', 'cellule' + (c.cartes.length ? '' : ' nulle'));
-        zone.appendChild(n('div', 'sec', c.nom + ' · ' + c.cartes.length));
-        for (const carte of c.cartes) zone.appendChild(carteAffichee(carte, etat));
-        rangee.appendChild(zone);
-        cellules.set(l.valeur + ':' + c.valeur, { d, zone });
-      }
-      d.appendChild(rangee);
-    } else {
-      remplir(d, l.cartes);
-      saut.appendChild(commun.bouton(l.nom + ' ' + l.cartes.length, '', () => allerA(d, d)));
-    }
-    apres.push(d);
-  });
-  cible.appendChild(r.dimB ? tableauNombres(r.lignes, cellules) : saut);
-  for (const d of apres) cible.appendChild(d);
-
-  const faites = section('done', commun.COLONNE_FAITE, r.faites, false);
-  remplir(faites, r.faites);
-  cible.appendChild(faites);
-  cible.appendChild(n('p', 'aide', 'Pas de balayage : chaque geste a son bouton dans la fiche de la carte. Appliqué au prochain cycle du Mac, et par lui seul.'));
+  const r = classer(etat, commun.jourLocal(), vue);
+  contexte.entete(tete(etat));
+  cible.appendChild(section('express', 'Express', r.express, false, etat));
+  r.lignes.forEach((l, i) => cible.appendChild(section(vue + ':' + l.valeur, l.nom, l.cartes, i === 0, etat)));
+  cible.appendChild(section('done', commun.COLONNE_FAITE, r.faites, false, etat));
 }
 
-export function monter(conteneur, ctx) {
+/* La fiche d'une carte touchée sur un autre écran (`naviguer('taches', { carte })`). */
+function ouvrirDemandee(id) {
+  const etat = (contexte.etat.courant() || {}).etat;
+  const carte = cartesDe(etat, commun.jourLocal()).find((k) => k.id === id);
+  if (carte && cartePilotable(carte)) ouvrirFiche(carte, etat);
+}
+
+export async function monter(conteneur, ctx) {
   hote = conteneur;
   contexte = ctx;
   feuille = null;
-  return rendre();
+  await rendre();
+  const p = ctx.params ? ctx.params() : null;
+  if (p && p.carte && hote === conteneur && !ctx.verrouille()) ouvrirDemandee(p.carte);
 }
 
 export function demonter() {
   hote = null;
   contexte = null;
   feuille = null;
-  vue = null;
+  vue = '';
+  boutonsVue.clear();
 }
 
 // Un nouvel état ne ferme pas une fiche ouverte : il s'affiche à sa fermeture.

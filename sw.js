@@ -14,7 +14,7 @@
  */
 'use strict';
 
-const VERSION = 'coquille-6';  // égale à VERSION de js/noyau/config.js
+const VERSION = 'coquille-7';  // égale à VERSION de js/noyau/config.js
 const CACHE = VERSION;
 const PREFIXE_CACHE = 'coquille-';
 
@@ -52,6 +52,7 @@ const FICHIERS = [
   './js/ecrans/taches.js',
   './js/ecrans/agir.js',
   './js/ecrans/decisions.js',
+  './js/ecrans/calendrier.js',
   './js/ecrans/capture.js',
   './js/ecrans/texte-recu.js',
   './js/ecrans/etat.js',

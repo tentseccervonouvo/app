@@ -28,10 +28,9 @@ export const COLONNES_DISPARUES = Object.freeze({
 // La colonne close, hors de toute vue par urgence ou par taille (`taches.CLOSE`).
 export const COLONNE_FAITE = 'Done';
 
-// La taille des actions de moins de 5 minutes, qui ont leur bande en haut du tableau. Un état
+// La taille des actions de moins de 5 minutes, qui ont leur section en haut du tableau. Un état
 // d'avant le 2026-12-16 en fait encore une colonne, sous le même slug.
 export const TAILLE_EXPRESS = 'express';
-export const SOUS_TITRE_EXPRESS = 'moins de 5 min';
 
 // Les deux choix de l'assigné. Le téléphone dit « Moi » : aucun nom dans les fichiers publiés.
 export const CHOIX_MOI = 'Moi';
@@ -105,6 +104,14 @@ export function heureLue(luLe, maintenant = new Date()) {
   const heure = deux(d.getHours()) + ':' + deux(d.getMinutes());
   if (jourLocal(d) === jourLocal(maintenant)) return heure;
   return deux(d.getDate()) + '.' + deux(d.getMonth() + 1) + ' à ' + heure;
+}
+
+const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/* « 10 nov. 26 » : le titre d'Aujourd'hui. */
+export function dateCourte(jour) {
+  const [a, m, j] = String(jour).split('-').map(Number);
+  return j + ' ' + MOIS[m - 1] + ' ' + String(a).slice(2);
 }
 
 /* L'heure d'un horodatage du vault (`2026-08-04T09:00`), sans conversion de fuseau. */
@@ -465,6 +472,11 @@ export function texteBandeau({ luLe, enLigne, coffre, nbEnFile, nbEnvoyes, erreu
   return morceaux.join(' · ');
 }
 
+/* Vrai si le bandeau ne dit que l'heure de lecture : elle se lit alors à côté du titre. */
+export function bandeauRoutinier(texte) {
+  return /^Vault lu à [^·]*$/.test(texte);
+}
+
 /* Le texte court de la pastille : l'heure, ou « Hors ligne », suivie du nombre de gestes
    pas encore appliqués. */
 export function textePastille({ luLe, enLigne, coffre, nbAttente, maintenant } = {}) {
@@ -670,28 +682,49 @@ export async function copier(ctx, texte) {
  * l'état. Le corps passe par markdown.rendre, jamais comme du HTML.
  */
 export function boutonLireNote(ctx, chemin, libelle, zone) {
-  return bouton(libelle, '', async () => {
+  return bouton(libelle, '', () => chargerNote(ctx, chemin, zone));
+}
+
+/* Une source d'un brief : son libellé, qui déplie la note dessous et la replie. */
+export function ouvrirSource(ctx) {
+  return (chemin, libelle) => {
+    const d = n('details', 'source');
+    d.appendChild(n('summary', '', libelle));
+    const zone = n('div', '');
+    d.appendChild(zone);
+    let lue = false;
+    d.addEventListener('toggle', () => {
+      if (!d.open || lue) return;
+      lue = true;
+      // Une lecture ratée se retente en rouvrant.
+      chargerNote(ctx, chemin, zone).then((ok) => { lue = ok; });
+    });
+    return d;
+  };
+}
+
+export async function chargerNote(ctx, chemin, zone) {
+  dom.vider(zone);
+  zone.appendChild(n('p', 'aide', 'Lecture…'));
+  let note;
+  try {
+    note = await ctx.etat.lireNote(chemin);
+  } catch (err) {
     dom.vider(zone);
-    zone.appendChild(n('p', 'aide', 'Lecture…'));
-    let note;
-    try {
-      note = await ctx.etat.lireNote(chemin);
-    } catch (err) {
-      dom.vider(zone);
-      zone.appendChild(n('p', 'erreur', 'Note illisible : ' + messageErreur(err)));
-      return;
-    }
-    dom.vider(zone);
-    if (!note || !note.source) {
-      zone.appendChild(n('p', 'erreur', 'Note indisponible' + (note && note.erreur ? ' : ' + note.erreur : '.')));
-      return;
-    }
-    if (note.source === 'cache') zone.appendChild(n('p', 'aide', 'Copie gardée sur ce téléphone' + (note.erreur ? ' (' + note.erreur + ')' : '') + '.'));
-    const corps = n('div', 'md');
-    corps.appendChild(markdown.rendre(String(note.corps || '')));
-    zone.appendChild(corps);
-    if (note.anomalies && note.anomalies.length) zone.appendChild(n('p', 'aide', 'Frontmatter lu en partie : ' + note.anomalies.join(' ; ')));
-  });
+    zone.appendChild(n('p', 'erreur', 'Note illisible : ' + messageErreur(err)));
+    return false;
+  }
+  dom.vider(zone);
+  if (!note || !note.source) {
+    zone.appendChild(n('p', 'erreur', 'Note indisponible' + (note && note.erreur ? ' : ' + note.erreur : '.')));
+    return false;
+  }
+  if (note.source === 'cache') zone.appendChild(n('p', 'aide', 'Copie gardée sur ce téléphone' + (note.erreur ? ' (' + note.erreur + ')' : '') + '.'));
+  const corps = n('div', 'md');
+  corps.appendChild(markdown.rendre(String(note.corps || '')));
+  zone.appendChild(corps);
+  if (note.anomalies && note.anomalies.length) zone.appendChild(n('p', 'aide', 'Frontmatter lu en partie : ' + note.anomalies.join(' ; ')));
+  return true;
 }
 
 /* Un champ étiqueté. */

@@ -1,5 +1,5 @@
 /*
- * Écran Décisions (L4-16, partie 6 ; contrat du lot 4, §6), ouvert depuis Agir.
+ * Écran Décisions (L4-16, partie 6 ; contrat du lot 4, §6), ouvert depuis le menu ⋮.
  *
  * Le journal des décisions tel que l'état le porte, la plus récente en tête. Lecture seule :
  * aucun geste. La note se lit à la demande, comme la source d'une proposition. Une revue
@@ -39,7 +39,7 @@ export function texteDate(d) {
 export function texteRevue(d, jour) {
   if (d.reviewed === true) return 'Revue faite';
   const j = jourLisible(d.review_on);
-  if (!j) return 'Date de revue absente ou illisible';
+  if (!j) return ''; // pas à revoir : le cas normal, rien à en dire
   return (revueEchue(d, jour) ? 'Revue échue le ' : 'Revue le ') + j;
 }
 
@@ -50,7 +50,8 @@ function carte(d, etat, jour) {
   c.appendChild(n('div', 'titre-carte', String(d.titre || 'Sans titre')));
   c.appendChild(n('div', 'petit muted', texteDate(d) + ' · '
     + (commun.libelleRattachement(etat.listes, d.rattachement) || 'sans rattachement')));
-  c.appendChild(n('span', revueEchue(d, jour) ? 'tag alerte' : 'petit muted', texteRevue(d, jour)));
+  const revue = texteRevue(d, jour);
+  if (revue) c.appendChild(n('span', revueEchue(d, jour) ? 'tag alerte' : 'petit muted', revue));
   if (d.chemin) {
     const note = n('div', '');
     const g = n('div', 'gestes');
@@ -68,7 +69,6 @@ function rendre() {
     commun.vueVerrouillee(hote, contexte);
     return;
   }
-  hote.appendChild(commun.bouton('‹ Agir', '', () => contexte.naviguer('agir')));
   const etat = (contexte.etat.courant() || {}).etat || null;
   const liste = decisionsDe(etat);
   if (!liste) {

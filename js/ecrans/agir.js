@@ -1,10 +1,12 @@
 /*
- * Écran Agir (L3-20, L3-23 ; contrat du lot 3, §6.3) : deux onglets.
+ * Écran Agir (L3-20, L3-23 ; contrat du lot 3, §6.3) : une seule boîte, comme la page Chat du
+ * board (2026-12-16).
  *
- * Chat ouvre une session Claude Code sur le vault, sans texte prérempli. Skills liste les
- * actions du téléphone telles que l'état les porte, avec leur consigne ; leur lien ne porte
- * que la commande nue. Celles de DEMANDES se demandent aussi d'ici, par un geste que le Mac
- * sert ; pour les autres, ce que tu écris, tu l'écris dans Claude.
+ * Les skills sont en pastilles au-dessus de la boîte. Une pastille choisie passe au vert, un
+ * second toucher la lâche. Ce que la flèche fait dépend de ce choix :
+ * - une skill de DEMANDES part en geste, avec le texte, et le Mac la sert ;
+ * - une autre skill, ou aucune, ouvre Claude. Le lien ne porte que la commande nue, parce que
+ *   l'adresse reste dans l'historique : le texte est copié, et se colle à la main.
  * Les liens s'ouvrent dans le toucher même ; le propriétaire et le dépôt viennent du coffre.
  */
 
@@ -15,16 +17,17 @@ import * as commun from './commun.js';
 
 const { n } = commun;
 
-// Les actions qui se demandent ici, et ce que leur champ suggère (L4-16, partie 8).
+// Les skills que le Mac sert sur demande (L4-16, partie 8), et ce que la boîte suggère.
 const DEMANDES = Object.freeze({
   rediger: 'À qui, et ce que le texte doit dire ; colle le mail reçu dessous s\'il y en a un',
   preparer: 'Quelle réunion, avec qui', repas: 'Combien de repas, une envie (facultatif)', cadeaux: 'Une idée, pour qui ; ou ce qui a changé',
 });
-const saisies = {}; // ce qui est tapé et pas encore demandé ; vidé au verrouillage
 
 let hote = null;
 let contexte = null;
-let actif = 'chat';
+let choisie = ''; // la skill choisie, vide pour un simple chat
+let saisie = ''; // ce qui est tapé et pas encore envoyé ; vidé au verrouillage
+let zoneTexte = null;
 
 /* Le dépôt du vault, tel qu'il a été saisi dans Réglages ; null s'il manque. */
 function depotVault() {
@@ -33,63 +36,10 @@ function depotVault() {
   return d && d.vault && d.vault.proprietaire && d.vault.depot ? d.vault : null;
 }
 
-/* Le lien vers l'app, et le lien web en secours. */
-function ouvrirDansClaude(zone, texte, commande) {
-  const a = liens.adressesSession(depotVault(), commande);
-  if (!a) {
-    zone.appendChild(n('p', 'aide', 'Lien indisponible : vérifie le dépôt du vault dans Réglages.'));
-    return;
-  }
-  const g = n('div', 'gestes');
-  g.appendChild(liens.lien(a.app, texte, 'primary'));
-  g.appendChild(liens.lien(a.web, 'Sur le web'));
-  zone.appendChild(g);
-}
-
-function chat(zone) {
-  const carte = n('div', 'carte');
-  carte.appendChild(n('div', 'titre-carte', 'Parler à Claude, sur le vault'));
-  carte.appendChild(n('p', 'petit muted', 'Une session Claude Code s\'ouvre sur ton vault. Les créneaux se posent sur le Mac.'));
-  ouvrirDansClaude(carte, 'Ouvrir dans Claude');
-  carte.appendChild(n('p', 'aide', 'Si l\'app Claude ne s\'ouvre pas, passe par le web.'));
-  zone.appendChild(carte);
-}
-
-function actions(zone, etat) {
-  const liste = commun.actionsDe(etat);
-  if (!liste) {
-    zone.appendChild(n('p', 'aide', etat
-      ? 'Le vault lu ne liste pas encore d\'actions : mets d\'abord le Mac à jour.'
-      : 'Aucun état lu pour l\'instant.'));
-    return;
-  }
-  if (!liste.length) zone.appendChild(n('p', 'vide', 'Aucune action listée par le Mac.'));
-  for (const a of liste) {
-    const carte = n('div', 'carte');
-    carte.appendChild(n('div', 'titre-carte', String(a.libelle || a.nom)));
-    if (a.description) carte.appendChild(n('div', 'texte-libre petit', String(a.description)));
-    if (a.commande) {
-      carte.appendChild(n('div', 'petit muted', 'Consigne envoyée : ' + a.commande));
-      ouvrirDansClaude(carte, 'Ouvrir dans Claude Code', String(a.commande));
-    }
-    if (DEMANDES[a.nom] && commun.actionDemandable(etat, a.nom)) carte.appendChild(demande(a));
-    zone.appendChild(carte);
-  }
-}
-
-/* Une demande que le Mac sert à son prochain cycle : un texte, un geste `demander_action`. */
-function demande(a) {
-  const zone = n('div', '');
-  const texte = document.createElement('textarea');
-  texte.maxLength = LIMITES.texte_action;
-  texte.placeholder = DEMANDES[a.nom];
-  texte.value = saisies[a.nom] || '';
-  texte.addEventListener('input', () => { saisies[a.nom] = texte.value; });
-  zone.appendChild(commun.champ('Demande', texte));
-  const g = n('div', 'gestes');
-  g.appendChild(commun.bouton('Demander au Mac', 'primary', async () => {
+function envoyerAuMac(a) {
+  const b = commun.bouton('↑', 'primary envoyer', async () => {
     const ctx = contexte;
-    const dit = texte.value.trim();
+    const dit = saisie.trim();
     if (!dit && a.texte_obligatoire === true) {
       ctx.annoncer('Écris ta demande.');
       return;
@@ -97,7 +47,11 @@ function demande(a) {
     try {
       const geste_ = geste.construire('demander_action', dit ? { action: a.nom, texte: dit } : { action: a.nom }, null);
       const parti = await commun.envoyerGeste(ctx, geste_, 'Demande en file · servie au prochain cycle du Mac', () => {
-        saisies[a.nom] = dit;
+        // Annulée : le texte revient, sauf si un autre est déjà tapé.
+        if (!saisie) {
+          saisie = dit;
+          choisie = a.nom;
+        }
         rendre();
       });
       if (!parti) return;
@@ -105,31 +59,96 @@ function demande(a) {
       ctx.annoncer('Demande non écrite : ' + commun.messageErreur(err));
       return;
     }
-    delete saisies[a.nom];
+    saisie = '';
+    choisie = '';
     rendre();
-  }));
-  zone.appendChild(g);
+  });
+  b.setAttribute('aria-label', 'Envoyer');
+  return b;
+}
+
+/* Un lien qui copie d'abord le texte tapé. Le toucher ouvre le lien de lui-même. */
+function lienQuiCopie(adresse, texte, classe) {
+  const l = liens.lien(adresse, texte, classe);
+  l.addEventListener('click', () => {
+    const dit = saisie.trim();
+    return dit ? commun.copier(contexte, dit) : undefined;
+  });
+  return l;
+}
+
+function boite(etat) {
+  const zone = n('div', 'composer');
+  const liste = commun.actionsDe(etat);
+  if (!liste) {
+    zone.appendChild(n('p', 'aide', etat
+      ? 'Le vault lu ne liste pas encore de skills : mets d\'abord le Mac à jour.'
+      : 'Aucun état lu pour l\'instant.'));
+  }
+  const a = (liste || []).find((x) => String(x.nom) === choisie) || null;
+  if (!a) choisie = '';
+  if (liste && liste.length) {
+    const puces = n('div', 'chips');
+    for (const x of liste) {
+      const nom = String(x.nom);
+      const b = commun.bouton(String(x.libelle || nom), nom === choisie ? 'chip on' : 'chip', () => {
+        choisie = nom === choisie ? '' : nom;
+        rendre();
+        if (choisie && zoneTexte) zoneTexte.focus();
+      });
+      b.setAttribute('aria-pressed', nom === choisie ? 'true' : 'false');
+      puces.appendChild(b);
+    }
+    zone.appendChild(puces);
+  }
+
+  const auMac = !!a && !!DEMANDES[a.nom] && commun.actionDemandable(etat, a.nom);
+  const ligne = n('div', 'saisie');
+  const texte = document.createElement('textarea');
+  texte.maxLength = LIMITES.texte_action;
+  texte.placeholder = a ? DEMANDES[a.nom] || 'Le contexte' : 'Pose une question au vault';
+  texte.value = saisie;
+  texte.setAttribute('rows', '1');
+  texte.setAttribute('aria-label', 'Message');
+  texte.addEventListener('input', () => { saisie = texte.value; });
+  zoneTexte = texte;
+  ligne.appendChild(texte);
+  zone.appendChild(ligne);
+
+  if (auMac) {
+    ligne.appendChild(envoyerAuMac(a));
+    zone.appendChild(n('p', 'aide', 'Le Mac la sert à son prochain cycle.'));
+    return zone;
+  }
+  const depot = depotVault();
+  const adresses = a ? liens.adressesSession(depot, String(a.commande || '')) : liens.adressesSession(depot);
+  if (!adresses) {
+    zone.appendChild(n('p', 'aide', depot
+      ? 'Cette skill ne se lance pas d\'ici.'
+      : 'Lien indisponible : vérifie le dépôt du vault dans Réglages.'));
+    return zone;
+  }
+  const fleche = lienQuiCopie(adresses.app, '↑', 'primary envoyer');
+  fleche.setAttribute('aria-label', 'Envoyer dans Claude');
+  ligne.appendChild(fleche);
+  zone.appendChild(n('p', 'aide', 'Claude s\'ouvre et ton texte est copié : colle-le dans la session.'));
+  zone.appendChild(lienQuiCopie(adresses.web, 'Ouvrir sur le web', 'discret'));
   return zone;
 }
 
 function rendre() {
   if (!hote) return;
   while (hote.firstChild) hote.removeChild(hote.firstChild);
+  zoneTexte = null;
   if (contexte.verrouille()) {
-    for (const nom of Object.keys(saisies)) delete saisies[nom];
+    saisie = '';
+    choisie = '';
     commun.vueVerrouillee(hote, contexte);
     return;
   }
-  hote.appendChild(commun.onglets('Agir', [{ cle: 'chat', libelle: 'Chat' }, { cle: 'actions', libelle: 'Skills' }], actif, (cle) => {
-    actif = cle;
-    rendre();
-  }));
-  const zone = n('div', '');
-  hote.appendChild(zone);
-  if (actif === 'chat') chat(zone);
-  else actions(zone, (contexte.etat.courant() || {}).etat || null);
-  // Le journal des décisions (L4-16, partie 6), sous les deux onglets.
-  hote.appendChild(commun.bouton('Journal des décisions', '', () => contexte.naviguer('decisions')));
+  const page = n('div', 'page-agir');
+  page.appendChild(boite((contexte.etat.courant() || {}).etat || null));
+  hote.appendChild(page);
 }
 
 export function monter(conteneur, ctx) {
@@ -141,9 +160,12 @@ export function monter(conteneur, ctx) {
 export function demonter() {
   hote = null;
   contexte = null;
+  zoneTexte = null;
 }
 
 export function surEtat() {
+  // Un état lu pendant la frappe ne referme pas le clavier ; le prochain rendu le montrera.
+  if (zoneTexte && document.activeElement === zoneTexte && !contexte.verrouille()) return;
   rendre();
 }
 

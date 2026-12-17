@@ -1,51 +1,19 @@
 /*
- * Écran Aujourd'hui (L1-20 ; contrat §9.4).
- *
- * Ce qui attend dans Entrée et dans Sortie, la journée telle que le vault la porte, le brief
- * du jour ou son absence, et la dernière passe (contrat du lot 3, §6.3 ; L3-24, L3-25).
+ * Écran Aujourd'hui (L1-20 ; contrat §9.4 ; docs/app-v2/lot4-conception.md, §11, d'après le
+ * croquis du 2026-12-16). Dans l'ordre : ce qui attend dans Entrée et Sortie, les trois actions
+ * les plus importantes, les réunions du jour, les points clés du brief.
  * Le brief est rendu par markdown.rendre du noyau, jamais comme du HTML.
  */
 
-import * as geste from '../noyau/geste.js';
 import * as markdown from '../noyau/markdown.js';
+import * as calendrier from './calendrier.js';
 import * as commun from './commun.js';
+import { principales } from './taches.js';
 
 const { n } = commun;
+const POINTS = 3; // les points du brief montrés ici ; « See all » donne le reste
 
 /* ------------------------------ Fonctions pures ------------------------------ */
-
-/* Le chemin de la note d'une réunion, ou '' : c'est d'elle que part une préparation. */
-function noteDe(chemin) {
-  const c = String(chemin || '');
-  return c.endsWith('.md') ? c : '';
-}
-
-/* Ce que « Préparer » demande au Mac : la note en source, et de quoi la reconnaître. */
-export function demandePreparer(ligne) {
-  const d = ligne.debut;
-  return { action: 'preparer', source: ligne.note,
-    texte: 'Prépare la réunion « ' + ligne.titre + ' » du ' + d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) + (ligne.heure ? ' à ' + ligne.heure : '') };
-}
-
-/*
- * Les lignes de « La journée » pour la date du téléphone : réunions notées dans le vault
- * et créneaux posés par le dispositif, triées par heure. La date se lit dans la chaîne
- * (`2026-08-04T09:00`), sans conversion de fuseau.
- */
-export function journeeDuJour(etat, jour) {
-  const j = (etat && etat.journee) || {};
-  const lignes = [];
-  for (const r of j.reunions || []) {
-    if (String(r.debut || '').slice(0, 10) !== jour) continue;
-    lignes.push({ debut: String(r.debut), heure: commun.heureDe(r.debut), titre: String(r.titre || ''), allure: 'notée', classe: 'notee', note: noteDe(r.chemin) });
-  }
-  for (const c of j.creneaux || []) {
-    if (String(c.debut || '').slice(0, 10) !== jour) continue;
-    lignes.push({ debut: String(c.debut), heure: commun.heureDe(c.debut), titre: String(c.titre || ''), allure: 'posé', classe: 'pose', note: noteDe(c.source) });
-  }
-  lignes.sort((a, b) => (a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : 0));
-  return lignes;
-}
 
 /* Le brief de l'état s'il est celui du jour du téléphone ; null sinon. */
 export function briefDuJour(etat, jour) {
@@ -59,120 +27,180 @@ export function attenteEntree(etat) {
   return etat && etat.attente ? Number(etat.attente.entree) || 0 : 0;
 }
 
+/*
+ * Les premiers points du brief, en markdown : les puces de sa première partie, sans leurs
+ * appels de source. Sans puce, son premier paragraphe ; '' pour un brief vide.
+ */
+export function pointsCles(brief) {
+  const a = brief.affichage;
+  const corps = String((a && a.corps) || brief.corps || '').replace(/\[\^\d+\]/g, '');
+  const partie = corps.split(/^#{1,6} .*$/m).find((x) => x.trim()) || '';
+  const puces = partie.split(/^(?=[-*] )/m).filter((x) => /^[-*] /.test(x));
+  return puces.length ? puces.slice(0, POINTS).join('') : partie.trim().split(/\n\s*\n/)[0];
+}
+
 /* ---------------------------------- Écran ---------------------------------- */
 
 let hote = null;
 let contexte = null;
+let feuille = null; // un brief ouvert : un nouvel état s'affiche à sa fermeture
 
-/* Une demande que le Mac sert à son prochain cycle. */
-async function demander(parametres, annonce) {
-  try {
-    await commun.envoyerGeste(contexte, geste.construire('demander_action', parametres, null), annonce, rendre);
-  } catch (err) {
-    contexte.annoncer('Demande non écrite : ' + commun.messageErreur(err));
+function surFermeture() {
+  feuille = null;
+  rendre();
+}
+
+function tuile(nb, mot, aide, action) {
+  const t = commun.bouton('', 'tuile', action);
+  t.appendChild(n('b', '', String(nb)));
+  t.appendChild(n('span', '', mot));
+  if (aide) t.setAttribute('aria-label', nb + ' ' + mot + aide);
+  return t;
+}
+
+/* Le titre d'une partie, et le bouton qui ouvre l'écran entier. */
+function titrePartie(nom, libelle, ecran) {
+  const t = n('div', 'titre-partie');
+  t.appendChild(n('h2', 'sec', nom));
+  if (ecran) {
+    const b = commun.bouton('', 'pilule', () => contexte.naviguer(ecran));
+    b.appendChild(n('span', '', '▸ ' + libelle));
+    t.appendChild(b);
+  }
+  return t;
+}
+
+function demanderBrief(nom) {
+  return commun.bouton(nom, '', () => calendrier.demander(contexte, { action: 'brief' }, 'Brief en file · écrit au prochain cycle du Mac'));
+}
+
+function ouvrirBriefDuJour(brief, etat) {
+  feuille = commun.feuilleBas(hote, 'AI Brief', surFermeture);
+  const corps = n('div', 'brief md');
+  corps.appendChild(markdown.rendreBrief(brief.affichage, String(brief.corps || ''), commun.ouvrirSource(contexte)));
+  feuille.corps.appendChild(corps);
+  if (commun.actionsDe(etat)) {
+    const g = n('div', 'gestes');
+    g.appendChild(demanderBrief('Régénérer le brief'));
+    feuille.corps.appendChild(g);
+  }
+}
+
+function ouvrirBriefReunion(ligne) {
+  feuille = calendrier.feuilleBrief(contexte, hote, ligne, surFermeture);
+}
+
+function partieActions(etat, jour) {
+  hote.appendChild(titrePartie('Top 3', 'Actions', 'taches'));
+  const cartes = principales(etat, jour);
+  if (!cartes.length) {
+    hote.appendChild(n('p', 'vide', 'Aucune action ouverte à ton nom.'));
+    return;
+  }
+  const zone = n('div', 'top3');
+  for (const k of cartes) {
+    const b = commun.bouton('', 'mini', () => contexte.naviguer('taches', { carte: k.id }));
+    b.appendChild(n('span', 'coupe', k.titre || k.id));
+    zone.appendChild(b);
+  }
+  hote.appendChild(zone);
+}
+
+function partieCalendrier(etat, jour) {
+  hote.appendChild(titrePartie('Calendrier', 'Calendrier', 'calendrier'));
+  const lignes = calendrier.journeeDuJour(etat, jour);
+  if (!lignes.length) {
+    hote.appendChild(n('p', 'vide', 'Le vault ne porte ni réunion ni créneau pour aujourd\'hui.'));
+    return;
+  }
+  const zone = n('div', 'reunions');
+  for (const l of lignes) {
+    const c = n('div', 'reunion');
+    const h = n('div', 'heures');
+    for (const x of calendrier.heuresDe(l)) h.appendChild(n('span', '', x));
+    c.appendChild(h);
+    const boite = n('div', 'mini');
+    boite.appendChild(n('span', 'coupe', l.titre));
+    c.appendChild(boite);
+    const b = calendrier.boutonReunion(contexte, etat, l, ouvrirBriefReunion);
+    if (b) c.appendChild(b);
+    zone.appendChild(c);
+  }
+  hote.appendChild(zone);
+}
+
+function partieBrief(etat, jour) {
+  const brief = briefDuJour(etat, jour);
+  if (brief) {
+    hote.appendChild(titrePartie('AI Brief'));
+    const carte = n('div', 'carte');
+    carte.appendChild(n('div', 'titre-carte', 'Key points'));
+    const points = n('div', 'md');
+    points.appendChild(markdown.rendre(pointsCles(brief)));
+    carte.appendChild(points);
+    const pied = n('div', 'pied');
+    pied.appendChild(commun.bouton('See all', '', () => ouvrirBriefDuJour(brief, etat)));
+    carte.appendChild(pied);
+    hote.appendChild(carte);
+    return;
+  }
+  // Sans brief : le demander au Mac, ou lancer une passe. Un Mac d'avant le lot 3 n'offre ni l'un ni l'autre.
+  const passe = commun.briefAbsent(etat, jour) ? commun.blocPasse(etat, jour) : null;
+  if (!passe && !commun.actionsDe(etat)) return;
+  hote.appendChild(titrePartie('AI Brief'));
+  if (passe) hote.appendChild(passe);
+  if (commun.actionsDe(etat)) {
+    const g = n('div', 'gestes');
+    g.appendChild(demanderBrief('Demander le brief du jour'));
+    hote.appendChild(g);
   }
 }
 
 function rendre() {
-  if (!hote) return;
+  if (!hote || feuille) return;
   while (hote.firstChild) hote.removeChild(hote.firstChild);
   // App verrouillée : « verrouillée » et l'heure de la dernière lecture, rien d'autre.
   if (contexte.verrouille()) {
     commun.vueVerrouillee(hote, contexte);
     return;
   }
-  const courant = contexte.etat.courant() || {};
-  const etat = courant.etat;
+  const etat = (contexte.etat.courant() || {}).etat;
   const jour = commun.jourLocal();
-
   if (!etat) {
     hote.appendChild(n('p', 'aide', 'Aucun état lu pour l\'instant.'));
     return;
   }
 
-  // Ce qui attend
   const tuiles = n('div', 'tuiles');
   const nb = attenteEntree(etat);
-  const tuile = commun.bouton('', 'tuile', () => contexte.naviguer('inbox', { onglet: 'entree' }));
-  tuile.appendChild(n('b', '', String(nb)));
-  tuile.appendChild(n('span', '', 'Entrée à valider'));
-  tuiles.appendChild(tuile);
+  tuiles.appendChild(tuile(nb, nb > 1 ? 'Entrées' : 'Entrée', ' à valider', () => contexte.naviguer('inbox', { onglet: 'entree' })));
   if (commun.sortiePresente(etat)) {
-    const t = commun.bouton('', 'tuile', () => contexte.naviguer('inbox', { onglet: 'sortie' }));
-    t.appendChild(n('b', '', String(commun.attenteSortie(etat))));
-    t.appendChild(n('span', '', 'Sortie à valider'));
-    tuiles.appendChild(t);
+    const nbSortie = commun.attenteSortie(etat);
+    tuiles.appendChild(tuile(nbSortie, nbSortie > 1 ? 'Sorties' : 'Sortie', ' à valider', () => contexte.naviguer('inbox', { onglet: 'sortie' })));
   }
   // Les textes reçus par le partage, tant qu'il en reste à reprendre.
   const nbPartages = typeof contexte.nbPartages === 'function' ? Number(contexte.nbPartages()) || 0 : 0;
   if (nbPartages) {
-    const t = commun.bouton('', 'tuile', () => contexte.naviguer('texte-recu'));
-    t.appendChild(n('b', '', String(nbPartages)));
-    t.appendChild(n('span', '', nbPartages > 1 ? 'Textes reçus à reprendre' : 'Texte reçu à reprendre'));
-    tuiles.appendChild(t);
+    tuiles.appendChild(tuile(nbPartages, nbPartages > 1 ? 'Textes reçus à reprendre' : 'Texte reçu à reprendre', '', () => contexte.naviguer('texte-recu')));
   }
   hote.appendChild(tuiles);
 
-  // La journée, depuis le vault (L1-20)
-  const sec = n('div', 'sec', 'La journée ');
-  sec.appendChild(n('span', 'sous', 'depuis le vault'));
-  hote.appendChild(sec);
-  const carte = n('div', 'carte journee');
-  const lignes = journeeDuJour(etat, jour);
-  if (!lignes.length) carte.appendChild(n('div', 'petit muted', 'Le vault ne porte ni réunion ni créneau pour aujourd\'hui.'));
-  for (const l of lignes) {
-    const ligne = n('div', 'ligne');
-    ligne.appendChild(n('span', 'h', l.heure));
-    ligne.appendChild(n('span', '', l.titre));
-    ligne.appendChild(n('span', 'allure ' + l.classe, l.allure));
-    if (l.note && commun.actionDemandable(etat, 'preparer')) {
-      const b = commun.bouton('Préparer', 'discret', () => demander(demandePreparer(l), 'Préparation en file · écrite au prochain cycle du Mac'));
-      b.setAttribute('aria-label', 'Préparer ' + l.titre);
-      ligne.appendChild(b);
-    }
-    carte.appendChild(ligne);
-  }
-  carte.appendChild(n('div', 'petit muted', 'Depuis le vault : réunions notées et créneaux posés par le dispositif. L\'agenda complet est dans Google Agenda.'));
-  hote.appendChild(carte);
-
-  // Le brief du jour, s'il existe
-  const brief = briefDuJour(etat, jour);
-  if (brief) {
-    const titre = n('div', 'sec', 'Brief du jour');
-    if (brief.agent_generated) titre.appendChild(commun.etiquetteIA());
-    hote.appendChild(titre);
-    const corps = n('div', 'carte brief md');
-    corps.appendChild(markdown.rendre(String(brief.corps || '')));
-    hote.appendChild(corps);
-  }
-  // Le Mac sert la demande à son cycle ; un Mac d'avant le lot 3 ne liste aucune action.
-  if (commun.actionsDe(etat)) {
-    const g = n('div', 'gestes');
-    g.appendChild(commun.bouton(brief ? 'Régénérer le brief' : 'Demander le brief du jour', '',
-      () => demander({ action: 'brief' }, 'Brief en file · écrit au prochain cycle du Mac')));
-    hote.appendChild(g);
-  }
-
-  // La dernière passe, si le Mac la dit, et le lien pour en lancer une.
-  const passe = commun.blocPasse(etat, jour);
-  if (passe) {
-    hote.appendChild(n('div', 'sec', 'Passes'));
-    hote.appendChild(passe);
-  }
-
-  const h = commun.heureLue(courant.lu_le);
-  hote.appendChild(n('p', 'petit muted', h ? 'État lu à ' + h + '.' : 'Aucun état lu.'));
+  partieActions(etat, jour);
+  partieCalendrier(etat, jour);
+  partieBrief(etat, jour);
 }
 
 export function monter(conteneur, ctx) {
   hote = conteneur;
   contexte = ctx;
+  feuille = null;
   rendre();
 }
 
 export function demonter() {
   hote = null;
   contexte = null;
+  feuille = null;
 }
 
 export function surEtat() {

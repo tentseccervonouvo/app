@@ -113,8 +113,20 @@ function cheminsConnus() {
     }
   }
   if (Array.isArray(e.decisions)) e.decisions.forEach(ajouter);
-  if (e.brief) ajouter(e.brief);
-  if (e.journee && Array.isArray(e.journee.reunions)) e.journee.reunions.forEach(ajouter);
+  // Les sources qu'un brief cite s'ouvrent depuis sa liste (scripts/references.py).
+  const citees = (x) => {
+    const c = x && x.affichage && x.affichage.chemins;
+    if (Array.isArray(c)) c.forEach((chemin) => ajouter({ chemin }));
+  };
+  if (Array.isArray(e.sortie)) e.sortie.forEach(citees);
+  if (e.brief) { ajouter(e.brief); citees(e.brief); }
+  if (e.journee) {
+    if (Array.isArray(e.journee.reunions)) e.journee.reunions.forEach(ajouter);
+    // Le brief d'une réunion ou d'un créneau, quand il existe.
+    for (const l of [e.journee.reunions, e.journee.creneaux]) {
+      if (Array.isArray(l)) l.forEach((x) => ajouter({ chemin: x && x.brief }));
+    }
+  }
   return s;
 }
 

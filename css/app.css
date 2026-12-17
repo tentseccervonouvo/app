@@ -24,13 +24,21 @@ body { background:var(--bg); color:var(--ink);
   overflow-wrap:anywhere; }
 
 /* En-tête et bandeau */
-#bandeau { position:sticky; top:0; z-index:5; background:var(--bg); padding-top:env(safe-area-inset-top); }
-.barre-haut { display:flex; align-items:center; gap:8px; padding:10px 16px 4px; }
-.barre-haut h1 { font-size:18px; font-weight:600; margin:0; }
+#bandeau { position:sticky; top:0; z-index:5; background:var(--bg); padding-top:env(safe-area-inset-top); border-bottom:1px solid var(--line); }
+.barre-haut { display:flex; align-items:center; gap:8px; padding:8px 16px; }
+.barre-haut h1 { font-size:18px; font-weight:600; margin:0; white-space:nowrap; }
+.hors-ecran { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.lu { font-size:13px; color:var(--muted); }
+/* Ce qu'un écran pose à la place du titre : sur Actions, ajouter et choisir la vue. */
+.entete { flex:1; min-width:0; }
+.tete-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.tete-actions button { font-size:13px; padding:0 9px; white-space:nowrap; }
+.tete-actions .seg button { flex:auto; }
+.tete-actions .ajouter { border-radius:24px; }
 .pastille { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:13px;
-  min-height:48px; padding:0 12px; border-radius:24px; }
+  min-height:48px; padding:0 12px; border-radius:24px; flex:none; }
 .pastille .pt { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
-.bandeau-sync { font-size:13px; color:var(--muted); padding:0 16px 8px; border-bottom:1px solid var(--line);
+.bandeau-sync { font-size:13px; color:var(--muted); padding:0 16px 8px;
   display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 body.hors-ligne .bandeau-sync, body.verrouille .bandeau-sync { color:var(--ink); background:var(--doux); padding-top:6px; }
 body.hors-ligne .pastille .pt { background:var(--muted); }
@@ -84,7 +92,6 @@ label.champ > input, label.champ > select, label.champ > textarea { font-size:16
 .erreur { font-size:14px; color:var(--danger); margin:6px 0; }
 .sec { font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); font-weight:600;
   margin:16px 0 6px; display:flex; align-items:center; gap:8px; }
-.sec .sous { text-transform:none; letter-spacing:0; font-weight:400; }
 .ia-tag { display:inline-block; font-size:12px; font-weight:600; color:var(--ia); background:var(--ia-doux);
   border-radius:6px; padding:0 6px; white-space:nowrap; letter-spacing:0; text-transform:none; }
 .tag { display:inline-block; max-width:100%; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 6px; }
@@ -122,13 +129,32 @@ details.pli > summary { min-height:48px; display:flex; align-items:center; curso
 @keyframes tour { to { transform:rotate(360deg); } }
 
 /* Aujourd'hui */
-.tuiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; }
-.tuile { text-align:left; padding:10px 12px; min-height:64px; border-radius:14px; }
-.tuile b { font-size:22px; display:block; line-height:1.1; }
+.tuiles { display:flex; flex-wrap:wrap; gap:8px; }
+.tuile { display:flex; align-items:baseline; gap:6px; padding:10px 14px; }
+.tuile b { font-size:20px; line-height:1.2; }
+/* Le titre d'une partie, et à droite le bouton qui ouvre l'écran entier. */
+.titre-partie { display:flex; align-items:center; justify-content:space-between; min-height:48px; margin-top:12px; }
+.titre-partie .sec { margin:0; }
+.top3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+/* Trois actions, ou les réunions du jour, côte à côte : le titre entier est dans l'écran que le bouton ouvre. */
+.mini { min-width:0; min-height:64px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--card);
+  display:flex; align-items:center; justify-content:center; text-align:center; font-size:13px; line-height:1.3; }
+.coupe { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; min-width:0;
+  overflow-wrap:break-word; hyphens:auto; }
+.reunions { display:grid; grid-template-columns:repeat(auto-fit, minmax(74px, 1fr)); gap:0 6px; }
+.reunion { display:flex; flex-direction:column; min-width:0; }
+.reunion .mini { padding:6px 4px; font-size:12px; }
+.heures { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:4px; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+/* Petit à l'œil, 48 px sous le doigt. */
+button.pilule { align-self:flex-end; display:flex; align-items:center; justify-content:flex-end; flex:none; border:0; background:none; padding:0; }
+.pilule span { font-size:12px; line-height:1; font-weight:600; padding:6px 10px; border-radius:14px; border:1px solid var(--accent); color:var(--accent); background:var(--card); }
+.pied { display:flex; justify-content:flex-end; margin-top:4px; }
 .journee .ligne { display:flex; gap:10px; align-items:center; min-height:40px; padding:6px 0; border-bottom:1px solid var(--line); font-size:15px; }
 .journee .ligne:last-of-type { border-bottom:0; }
-.h { font-variant-numeric:tabular-nums; width:44px; color:var(--muted); flex:none; }
-.allure { font-size:11px; border-radius:5px; padding:0 5px; margin-left:auto; flex:none; }
+.journee .quoi { flex:1; min-width:0; }
+.h { font-variant-numeric:tabular-nums; width:52px; color:var(--muted); flex:none; font-size:14px; }
+.h .fin { display:block; font-size:12px; }
+.allure { font-size:11px; border-radius:5px; padding:0 5px; flex:none; }
 .allure.pose { background:var(--accent-doux); color:var(--accent); }
 .allure.notee { border:1px solid var(--accent); color:var(--accent); }
 
@@ -138,20 +164,24 @@ details.pli > summary { min-height:48px; display:flex; align-items:center; curso
 .md ul, .md ol { margin:2px 0 6px; padding-left:20px; }
 .md pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--doux); border-radius:8px; padding:8px 10px; font-size:13px; }
 .md code { background:var(--doux); border-radius:4px; padding:0 3px; font-size:14px; }
+.md button.ref { display:inline; min-height:0; min-width:0; width:auto; margin:0; padding:2px 3px; border:0; background:none;
+  color:var(--muted); font-size:11px; line-height:1; vertical-align:super; position:relative; }
+/* L'appel reste petit dans la phrase ; sa zone tactile, elle, déborde autour. */
+.md button.ref::after { content:""; position:absolute; inset:-18px -14px; }
+.md details.sources { margin-top:12px; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+.md details.sources summary { min-height:48px; display:flex; align-items:center; cursor:pointer; }
+.md details.source > summary { text-decoration:underline; text-underline-offset:3px; }
+.md details.sources li.visee { color:var(--ink); }
 .md blockquote { margin:6px 0; padding-left:10px; border-left:3px solid var(--line); color:var(--muted); }
 .md hr { border:0; border-top:1px solid var(--line); margin:10px 0; }
 
-/* Tâches */
-.barre-taches { display:flex; gap:8px; margin-bottom:6px; }
-.saut { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
-.saut button { min-height:48px; padding:0 10px; font-size:13px; border-radius:24px; }
+/* Actions */
 details.col { border-bottom:1px solid var(--line); }
 details.col > summary { list-style:none; min-height:48px; display:flex; align-items:center; gap:8px; cursor:pointer;
   font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); font-weight:600; }
 details.col > summary::-webkit-details-marker { display:none; }
 details.col > summary::before { content:"▸"; }
 details.col[open] > summary::before { content:"▾"; }
-details.col > summary .sous { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:400; }
 .k { display:block; width:100%; text-align:left; min-height:56px; padding:8px 12px; margin:0 0 6px;
   border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; background:var(--card); font-size:15px; }
 .k.fixe { border-left-color:var(--line); cursor:default; }
@@ -172,18 +202,6 @@ details.col > summary .sous { margin-left:auto; text-transform:none; letter-spac
 .k .t-taille-l, .k .t-taille-xl { --tag:#9d174d; }
 .k .t-taille-vide, .k .t-importance-inbox { border-style:dashed; }
 
-/* La bande Express et la vue choisie. Croisées, deux dimensions donnent d'abord le tableau
-   des nombres, entier sur un écran étroit, puis les cartes en sections. */
-details.col.bande { border-top:3px solid var(--accent); margin-bottom:8px; }
-.ligne-champs.vues { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
-.croisement { width:100%; table-layout:fixed; border-collapse:collapse; margin:4px 0 10px; font-size:13px; }
-.croisement th { font-weight:600; padding:4px 2px; overflow-wrap:normal; }
-.croisement th[scope=row] { text-align:left; }
-.croisement td { text-align:center; border:1px solid var(--line); height:48px; padding:0; }
-.croisement tr:first-child td { border:0; }
-.croisement td button { width:100%; min-height:48px; padding:0; border:0; border-radius:0;
-  background:var(--accent-doux); color:var(--accent); font-weight:600; }
-.cellule.nulle { display:none; }
 .vide { font-size:13px; color:var(--muted); margin:0 0 10px; }
 /* Assigné d'une carte, onglets d'un écran : deux boutons accolés. Le contour de focus passe à l'intérieur,
    l'arrondi du groupe couperait un contour extérieur. */
@@ -213,6 +231,19 @@ details.col.bande { border-top:3px solid var(--accent); margin-bottom:8px; }
 .envoi { display:flex; gap:8px; margin-top:12px; }
 .envoi button { flex:1; }
 
+/* Agir : la boîte en bas de l'écran, les skills en pastilles au-dessus, la flèche à droite. */
+.page-agir { display:flex; flex-direction:column; align-items:stretch;
+  min-height:calc(100dvh - var(--haut-barre) - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.composer { margin-top:auto; padding-top:16px; }
+.saisie { display:flex; align-items:flex-end; gap:6px; padding:5px; background:var(--card);
+  border:1px solid var(--line); border-radius:28px; box-shadow:var(--ombre); }
+.saisie:focus-within { border-color:var(--accent); }
+.saisie textarea { flex:1; min-width:0; min-height:48px; max-height:35vh; border:0; background:transparent; resize:none;
+  field-sizing:content; }
+.saisie textarea:focus-visible { outline:none; }
+.saisie .envoyer { flex:none; width:48px; padding:0; border-radius:50%; font-size:22px; line-height:1; }
+.composer a.discret { background:transparent; border-color:transparent; color:var(--accent); font-size:14px; padding:0; }
+
 /* État */
 .liste-gestes { margin:0; padding:0; list-style:none; }
 .liste-gestes li { font-size:14px; padding:6px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
@@ -234,10 +265,19 @@ nav.bas { position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid;
 nav.bas button { border:0; border-radius:0; background:transparent; min-width:0; min-height:64px; padding:0 2px; display:flex; flex-direction:column;
   align-items:center; justify-content:center; gap:2px; font-size:12px; color:var(--muted); position:relative; }
 nav.bas button .ic { font-size:20px; line-height:1; }
-nav.bas button[aria-current="page"] { color:var(--accent); font-weight:600; }
-nav.bas button[aria-current="page"] .ic { background:var(--accent-doux); border-radius:14px; padding:2px 16px; }
+nav.bas button[aria-current] { color:var(--accent); font-weight:600; }
+nav.bas button[aria-current] .ic { background:var(--accent-doux); border-radius:14px; padding:2px 16px; }
 nav.bas .badge { position:absolute; top:6px; left:55%; background:var(--accent); color:var(--sur-accent); font-size:11px;
   font-weight:700; border-radius:10px; padding:0 6px; }
+/* Le menu ⋮, au-dessus de la barre. */
+.menu { position:absolute; right:8px; bottom:calc(100% + 8px); min-width:190px; background:var(--card); border:1px solid var(--line);
+  border-radius:14px; box-shadow:var(--ombre); overflow:hidden; }
+nav.bas .menu button { width:100%; min-height:56px; padding:0 16px; flex-direction:row; justify-content:flex-start; gap:12px;
+  font-size:16px; color:var(--ink); }
+nav.bas .menu button + button { border-top:1px solid var(--line); }
+nav.bas .menu button[aria-current="page"] { background:var(--accent-doux); color:var(--accent); }
+nav.bas .menu .ic { width:24px; padding:0; background:none; text-align:center; }
+.menu .icone { width:24px; height:24px; stroke-linejoin:round; }
 nav.bas button.capturer, nav.bas button.capturer[aria-current="page"] { place-self:center; width:60px; height:60px; min-height:60px;
   padding:0; border-radius:50%; background:var(--accent); color:var(--sur-accent); font-size:32px; font-weight:400; line-height:1;
   box-shadow:var(--ombre); }
