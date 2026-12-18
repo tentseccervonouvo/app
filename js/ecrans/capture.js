@@ -24,17 +24,21 @@ const BROUILLON = 'capture';
 /* ------------------------------ Fonctions pures ------------------------------ */
 
 /* Ce qui empêche d'envoyer, ou null. types : `listes.types_capture`. */
-export function obstacleCapture({ type, titre }, types, verrouille) {
+export const MEDIA = 'media';
+
+export function obstacleCapture({ type, titre, genre }, types, verrouille) {
   if (verrouille) return 'Déverrouille l\'app pour capturer.';
   if (!(types || []).some((p) => p[0] === type)) return 'Choisis un type : il n\'est jamais deviné. Général laisse l\'IA trier.';
   const t = String(titre || '').trim();
   if (!t) return 'Donne un titre.';
+  if (type === MEDIA && !genre) return 'Choisis le genre : livre, vidéo, podcast, article ou film.';
   if ([...t].length > config.LIMITES.titre) return 'Titre trop long : ' + config.LIMITES.titre + ' caractères au plus.';
   return null;
 }
 
-export function parametresCapture({ type, titre, corps }) {
+export function parametresCapture({ type, titre, corps, genre }) {
   const p = { type: type, titre: String(titre || '').trim() };
+  if (type === MEDIA && genre) p.genre = genre;
   if (String(corps || '').trim()) p.corps = String(corps);
   return p;
 }
@@ -139,7 +143,7 @@ function creneauGarde(s) {
 export async function garderBrouillon(coffre, s) {
   try {
     if (!s.titre && !s.corps && !s.type) await coffre.retirerProtege('brouillons', BROUILLON);
-    else await coffre.ecrireProtege('brouillons', BROUILLON, Object.assign({ titre: String(s.titre || ''), corps: String(s.corps || ''), type: String(s.type || '') }, creneauGarde(s)), { maj_le: new Date().toISOString() });
+    else await coffre.ecrireProtege('brouillons', BROUILLON, Object.assign({ titre: String(s.titre || ''), corps: String(s.corps || ''), type: String(s.type || ''), genre: String(s.genre || '') }, creneauGarde(s)), { maj_le: new Date().toISOString() });
     return true;
   } catch (err) {
     return false;
@@ -164,7 +168,7 @@ let pieces = [];                   // fichiers joints, en mémoire seulement
 let ecritures = Promise.resolve(); // les écritures du brouillon, l'une après l'autre
 
 function lireSaisie() {
-  const s = { titre: champs.titre.value, corps: champs.corps.value, type: champs.type };
+  const s = { titre: champs.titre.value, corps: champs.corps.value, type: champs.type, genre: champs.genre };
   return champs.calendar && champs.type === CALENDAR ? Object.assign(s, champs.calendar.main) : s;
 }
 
@@ -244,6 +248,13 @@ function majEnvoi() {
   champs.corps.placeholder = champs.calendar && champs.type === CALENDAR ? 'Quand ? Par exemple : jeudi 14h' : 'Détail (facultatif)';
   for (const b of champs.boutonsType) b.classList.toggle('on', b.dataset.type === champs.type);
   for (const b of champs.boutonsType) b.setAttribute('aria-pressed', b.dataset.type === champs.type ? 'true' : 'false');
+  if (champs.genres) {
+    champs.genres.hidden = champs.type !== MEDIA;
+    for (const b of champs.genres.querySelectorAll('button')) {
+      b.classList.toggle('on', b.dataset.genre === champs.genre);
+      b.setAttribute('aria-pressed', b.dataset.genre === champs.genre ? 'true' : 'false');
+    }
+  }
 }
 
 /* Le bloc des fichiers, sous le détail. Absent tant que le Mac n'en attend pas. */
@@ -357,7 +368,9 @@ export async function monter(conteneur, ctx) {
   corps.value = brouillon ? brouillon.corps || '' : '';
 
   const typeGarde = brouillon && types.some((p) => p[0] === brouillon.type) ? brouillon.type : '';
-  champs = { titre, corps, type: typeGarde, types, boutonsType: [], envoi: null, raison: null, calendar: null };
+  const genres = (courant.etat && courant.etat.listes && courant.etat.listes.genres_media) || [];
+  const genreGarde = brouillon && genres.some((p) => p[0] === brouillon.genre) ? brouillon.genre : '';
+  champs = { titre, corps, type: typeGarde, genre: genreGarde, types, boutonsType: [], envoi: null, raison: null, calendar: null, genres: null };
 
   conteneur.appendChild(titre);
   conteneur.appendChild(corps);
@@ -376,6 +389,23 @@ export async function monter(conteneur, ctx) {
     grille.appendChild(b);
   }
   conteneur.appendChild(grille);
+  // Les genres d'un Media, sous les types : visibles quand Media est choisi.
+  if (genres.length) {
+    const ligne = n('div', 'types genres');
+    ligne.setAttribute('role', 'group');
+    ligne.setAttribute('aria-label', 'Genre');
+    for (const [slug, libelle] of genres) {
+      const b = commun.bouton(libelle, '', () => {
+        champs.genre = slug;
+        majEnvoi();
+        garder();
+      });
+      b.dataset.genre = slug;
+      ligne.appendChild(b);
+    }
+    champs.genres = ligne;
+    conteneur.appendChild(ligne);
+  }
   if (!types.length) conteneur.appendChild(n('p', 'aide', 'Types indisponibles : aucun état lu sur ce téléphone.'));
 
   champs.calendar = monterCalendar(conteneur, courant.etat, brouillon);

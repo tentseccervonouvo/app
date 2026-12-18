@@ -19,20 +19,25 @@ import * as inbox from './ecrans/inbox.js';
 import * as taches from './ecrans/taches.js';
 import * as agir from './ecrans/agir.js';
 import * as decisions from './ecrans/decisions.js';
+import * as mediatheque from './ecrans/mediatheque.js';
+import * as epinglees from './ecrans/epinglees.js';
 import * as calendrier from './ecrans/calendrier.js';
 import * as capture from './ecrans/capture.js';
 import * as texteRecu from './ecrans/texte-recu.js';
 import * as feuilleEtat from './ecrans/etat.js';
 import * as reglages from './ecrans/reglages.js';
 
-// Les écrans, par fragment d'adresse (§9.4 ; Agir : contrat du lot 3, §6.3). Agir, Décisions
-// et Calendrier s'ouvrent par le menu ⋮.
+// Les écrans, par fragment d'adresse (§9.4 ; Agir : contrat du lot 3, §6.3). Calendrier,
+// Décisions, Médiathèque, Épinglées et Chat s'ouvrent par le menu ⋮, dans l'ordre de la barre du Mac
+// (2026-12-18). L'écran Agir s'appelle Chat, comme sur le Mac ; son adresse reste #agir.
 const ECRANS = {
   aujourdhui: { module: aujourdhui, titre: 'Aujourd\'hui' },
   inbox: { module: inbox, titre: 'Inbox' },
   taches: { module: taches, titre: 'Actions' },
-  agir: { module: agir, titre: 'Agir' },
+  agir: { module: agir, titre: 'Chat' },
   decisions: { module: decisions, titre: 'Décisions' },
+  mediatheque: { module: mediatheque, titre: 'Médiathèque' },
+  epinglees: { module: epinglees, titre: 'Épinglées' },
   calendrier: { module: calendrier, titre: 'Calendrier' },
   capture: { module: capture, titre: 'Capturer' },
   'texte-recu': { module: texteRecu, titre: 'Texte reçu' },
@@ -162,7 +167,7 @@ async function afficher() {
     else b.removeAttribute('aria-current');
   }
   // Un écran du menu marque ⋮ dans la barre.
-  if (['agir', 'decisions', 'calendrier'].includes(nom)) $('plus').setAttribute('aria-current', 'true');
+  if (['agir', 'decisions', 'mediatheque', 'epinglees', 'calendrier'].includes(nom)) $('plus').setAttribute('aria-current', 'true');
   else $('plus').removeAttribute('aria-current');
   window.scrollTo(0, 0);
   majPartages();

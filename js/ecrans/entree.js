@@ -24,6 +24,7 @@ function routable(type, listes) {
  */
 export function obstacleValidation(item, listes) {
   if (!routable(item.type, listes)) return 'Type à choisir avant de valider : il n\'est jamais deviné.';
+  if (item.type === 'media' && !item.genre) return 'Genre à choisir avant de valider : ouvre Corriger.';
   return null;
 }
 
@@ -58,6 +59,7 @@ export function parametresCorrection(item, s) {
     // Changer de responsable efface l'ancien nom : celui que le champ montre part avec lui.
     if (attend && (attend !== item.attend || s.responsable)) p.attend = attend;
   }
+  if (s.type === 'media' && s.genre && s.genre !== (item.genre || '')) p.genre = s.genre;
   const motif = String(s.motif || '').trim();
   if (motif) p.motif = motif;
   return p;
@@ -67,6 +69,7 @@ export function parametresCorrection(item, s) {
 export function erreurCorrection(item, s, listes) {
   if (!s.type || !routable(s.type, listes)) return 'Choisis un type : il n\'est jamais deviné.';
   if (!String(s.titre || '').trim()) return 'Le nom ne peut pas être vide.';
+  if (s.type === 'media' && !s.genre && !item.genre) return 'Choisis le genre du Media.';
   return null;
 }
 
@@ -106,7 +109,6 @@ async function mettreEnFile(item, verbe, parametres, texte) {
 function resume(item, listes) {
   const r = n('div', 'resume');
   const tag = (texte) => { if (texte) r.appendChild(n('span', 'tag', texte)); };
-  tag(commun.libelleDe(listes.types_capture, item.type));
   const ratt = commun.libelleRattachement(listes, item.rattachement);
   tag(ratt ? ratt + (item.sous_dossier ? ' / ' + item.sous_dossier : '') : '');
   if (item.categorie) tag(commun.libelleDe(listes.categories, item.categorie));
@@ -115,6 +117,7 @@ function resume(item, listes) {
   if (item.attend) tag('attend : ' + item.attend);
   if (item.debut) tag('début ' + String(item.debut).slice(0, 16).replace('T', ' '));
   if (item.confiance && item.confiance !== '—') tag('confiance ' + item.confiance);
+  if (item.canal && item.canal !== '—') tag(item.canal);
   return r;
 }
 
@@ -178,6 +181,16 @@ function correction(item, listes, carte) {
   selType.addEventListener('change', majAction);
   majAction();
 
+  // Le genre d'un Media : rien de présélectionné si la capture n'en porte pas.
+  const genres = listes.genres_media || [];
+  const selGenre = commun.selecteur([{ valeur: '', libelle: 'genre à choisir…', desactive: !!item.genre }]
+    .concat(genres.map(([v, l]) => ({ valeur: v, libelle: l }))), item.genre || '');
+  const champGenre = commun.champ('Genre', selGenre);
+  zone.appendChild(champGenre);
+  const majGenre = () => { champGenre.hidden = selType.value !== 'media'; };
+  selType.addEventListener('change', majGenre);
+  majGenre();
+
   const motif = commun.saisie('text', '', { maxlength: '2000', placeholder: 'ce qui n\'allait pas (facultatif)', autocomplete: 'off' });
   zone.appendChild(commun.champ('Motif, pour la revue', motif));
 
@@ -189,6 +202,7 @@ function correction(item, listes, carte) {
     type: selType.value, titre: nom.value, rattachement: selRatt.value, sous_dossier: selSous ? selSous.value : '',
     categorie: selCat.value, echeance: ech.value, taille: selTaille.value,
     responsable: selResp ? selResp.value : '', attend: attend.value, motif: motif.value,
+    genre: selGenre.value,
   });
 
   const gestes = n('div', 'gestes');
@@ -215,20 +229,44 @@ function fermer() {
   rendre();
 }
 
-function element(item, listes, entrees) {
+/* Le type choisi sur la carte, par chemin : il vaut pour « Valider » comme pour « Corriger ». */
+const typesChoisis = new Map();
+
+function typeDe(item) {
+  return typesChoisis.has(item.chemin) ? typesChoisis.get(item.chemin) : item.type;
+}
+
+/* Le type, à gauche du titre et sur la même ligne (2026-12-18). Toucher l'étiquette
+   l'ouvre ; une réunion, qui se valide sur le Mac, garde une étiquette simple. */
+function etiquetteType(item, listes, actif) {
+  if (!actif) return n('span', 'type-tag', commun.libelleDe(listes.types_capture, item.type) || 'Capture');
+  const types = commun.typesClassement(listes);
+  const opts = [];
+  const courant = typeDe(item);
+  if (!routable(courant, listes)) opts.push({ valeur: '', libelle: 'type à choisir…', desactive: true });
+  for (const [v, l] of types) opts.push({ valeur: v, libelle: l });
+  const s = commun.selecteur(opts, routable(courant, listes) ? courant : undefined);
+  if (!routable(courant, listes)) s.value = '';
+  s.setAttribute('aria-label', 'Type');
+  s.addEventListener('change', () => { typesChoisis.set(item.chemin, s.value); rendre(); });
+  const etiquette = n('label', 'type-tag');
+  etiquette.appendChild(s);
+  return etiquette;
+}
+
+function element(itemLu, listes, entrees) {
   const carte = n('div', 'carte');
-  const haut = n('div', 'resume');
-  const surMac = aValiderSurMac(item);
+  const surMac = aValiderSurMac(itemLu);
+  const item = surMac ? itemLu : Object.assign({}, itemLu, { type: typeDe(itemLu) });
   if (surMac) {
-    haut.appendChild(n('span', '', commun.libelleDe(listes.types_capture, item.type) + ' · classement proposé'));
+    const haut = n('div', 'resume');
     haut.appendChild(n('span', 'tag alerte', 'à valider sur le Mac'));
-  } else {
-    haut.appendChild(commun.etiquetteIA());
-    haut.appendChild(n('span', '', 'classement proposé'));
+    carte.appendChild(haut);
   }
-  if (item.canal && item.canal !== '—') haut.appendChild(n('span', 'tag', item.canal));
-  carte.appendChild(haut);
-  carte.appendChild(n('div', 'titre-carte', item.titre));
+  const ligneTitre = n('div', 'ligne-titre');
+  ligneTitre.appendChild(etiquetteType(item, listes, !surMac && !!item.empreinte && !contexte.verrouille()));
+  ligneTitre.appendChild(n('div', 'titre-carte', item.titre));
+  carte.appendChild(ligneTitre);
   if (item.but_absent) carte.appendChild(n('p', 'but-absent', 'Le but du meeting n\'est pas indiqué.'));
   carte.appendChild(resume(item, listes));
   if (item.extrait) carte.appendChild(n('div', 'extrait', item.extrait));

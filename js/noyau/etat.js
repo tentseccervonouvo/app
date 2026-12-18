@@ -113,6 +113,8 @@ function cheminsConnus() {
     }
   }
   if (Array.isArray(e.decisions)) e.decisions.forEach(ajouter);
+  // Les notes épinglées au board (2026-12-18).
+  if (Array.isArray(e.epinglees)) e.epinglees.forEach(ajouter);
   // Les sources qu'un brief cite s'ouvrent depuis sa liste (scripts/references.py).
   const citees = (x) => {
     const c = x && x.affichage && x.affichage.chemins;

@@ -108,6 +108,10 @@ label.champ > input, label.champ > select, label.champ > textarea { font-size:16
 label.type-tag { padding:0; background:none; }
 label.type-tag::after { content:"▾"; position:absolute; right:12px; top:50%; transform:translateY(-50%); pointer-events:none; }
 label.type-tag > select { appearance:none; -webkit-appearance:none; width:auto; min-height:48px; border:solid transparent; border-width:8px 0; background:var(--ia-doux) padding-box; color:inherit; font-size:16px; font-weight:600; padding:0 30px 0 12px; border-radius:24px; }
+/* Le type à gauche du titre, sur la même ligne ; le titre passe à la ligne sous lui-même. */
+.ligne-titre { display:flex; align-items:center; gap:10px; margin:2px 0 4px; }
+.ligne-titre > .type-tag { flex:none; }
+.ligne-titre > .titre-carte { flex:1; min-width:0; margin:0; }
 .tag.alerte { color:var(--alerte); border-color:var(--alerte); }
 .carte { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
 .gestes { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
@@ -213,6 +217,14 @@ details.col[open] > summary::before { content:"▾"; }
 .k { display:block; width:100%; text-align:left; min-height:56px; padding:8px 12px; margin:0 0 6px;
   border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; background:var(--card); font-size:15px; }
 .k.fixe { border-left-color:var(--line); cursor:default; }
+/* Médiathèque : le liseré de la carte dit le genre, comme la couverture sur le board. */
+.k.media-livre { border-left-color:#a26454; }
+.k.media-video { border-left-color:#3e6266; }
+.k.media-film { border-left-color:#354444; }
+.k.media-podcast { border-left-color:#666079; }
+.k.media-article { border-left-color:#c9b98f; }
+.k.media-autre { border-left-color:var(--muted); }
+.k .m .etoiles { color:#b18a42; letter-spacing:1px; }
 .k .m { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
 .k .m .ech { color:var(--alerte); }
 /* Les tags d'une carte : importance, urgence, taille. Chacun porte son mot, la couleur
@@ -315,6 +327,10 @@ nav.bas .menu button + button { border-top:1px solid var(--line); }
 nav.bas .menu button[aria-current="page"] { background:var(--accent-doux); color:var(--accent); }
 nav.bas .menu .ic { width:24px; padding:0; background:none; text-align:center; }
 .menu .icone { width:24px; height:24px; stroke-linejoin:round; }
+/* Les icônes de la barre, celles du Mac (2026-12-18). */
+nav.bas .ic .icone { display:block; width:22px; height:22px; stroke-linejoin:round; }
+/* Le trait entre deux groupes du menu, comme dans la barre du Mac (2026-12-18). */
+.menu-sep { border:0; border-top:5px solid var(--doux); margin:0; }
 nav.bas button.capturer, nav.bas button.capturer[aria-current="page"] { place-self:center; width:60px; height:60px; min-height:60px;
   padding:0; border-radius:50%; background:var(--accent); color:var(--sur-accent); font-size:32px; font-weight:400; line-height:1;
   box-shadow:var(--ombre); }
@@ -327,3 +343,6 @@ nav.bas button.capturer, nav.bas button.capturer[aria-current="page"] { place-se
 .ligne-annonce { background:var(--ink); color:var(--bg); border-radius:12px; padding:8px 14px; min-height:48px;
   display:flex; align-items:center; gap:12px; font-size:14px; box-shadow:var(--ombre); }
 .annonce button { margin-left:auto; background:transparent; border:0; color:var(--bg); font-weight:700; text-decoration:underline; flex:none; }
+/* Les parties repliables d'une note épinglée (2026-12-18). */
+details.partie > summary { cursor:pointer; }
+details.partie > summary h2 { display:inline; }

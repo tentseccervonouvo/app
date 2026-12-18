@@ -24,8 +24,10 @@ export const VERBES_ACTIFS = Object.freeze([
 // Valeurs reprises du code du Mac, citées par §2.5 :
 // CAPTURE_TYPES et BUTTONS (scripts/board_app/__init__.py), arbitrage.CATEGORIES,
 // arbitrage.TAILLES (scripts/arbitrage.py), kanban_add.COLUMNS (scripts/kanban_add.py).
-const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'capture']);
-const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision']);
+const TYPES_CAPTURE = Object.freeze(['task', 'meeting', 'note', 'decision', 'media', 'capture']);
+const TYPES_CLASSEMENT_PWA = Object.freeze(['task', 'note', 'decision', 'media']);
+// Les genres d'un Media : GENRES_MEDIA de scripts/board_app/__init__.py.
+export const GENRES_MEDIA = Object.freeze(['livre', 'video', 'podcast', 'article', 'film']);
 // Ce que devient une proposition de nature `note` (`p_type`, contrat du lot 3, §1.1).
 export const TYPES_NOTE = Object.freeze(['note', 'decision']);
 // Les types qu'une capture déjà rangée peut prendre (scripts/sortie.py, TYPES_CLASSEMENT).
@@ -67,6 +69,7 @@ export const PARAMETRES = Object.freeze({
     type: P('choix', true, { valeurs: TYPES_CAPTURE }),
     titre: P('texte', true, { limite: LIMITES.titre, nonVide: true }),
     corps: P('texte', false, { limite: LIMITES.corps }),
+    genre: P('choix', false, { valeurs: GENRES_MEDIA }),
     // Le créneau d'une capture « Calendar », affiché avant l'envoi (L4-16).
     debut: P('creneau', false),
     fin: P('creneau', false),
@@ -85,6 +88,7 @@ export const PARAMETRES = Object.freeze({
     attend: P('texte', false, { limite: LIMITES.attend }),
     responsable: P('choix', false, { valeurs: RESPONSABLES }),
     motif: P('texte', false, { limite: LIMITES.motif }),
+    genre: P('choix', false, { valeurs: GENRES_MEDIA }),
   }),
   ecarter: Object.freeze({
     motif: P('texte', false, { limite: LIMITES.motif }),
@@ -290,6 +294,9 @@ function parametresPropres(verbe, parametres) {
 
 /* Les règles qui lient deux paramètres d'un même verbe (contrat du lot 3, §2). */
 function regleDuVerbe(verbe, p) {
+  // Un Media porte son genre, et seul un Media en porte un.
+  if (verbe === 'capturer' && (p.type === 'media') !== (p.genre !== undefined)) throw refus('genre');
+  if (verbe === 'valider_classement' && p.genre !== undefined && p.type !== 'media') throw refus('genre');
   if (verbe === 'capturer' && (p.debut !== undefined || p.fin !== undefined)) {
     if (p.type !== 'meeting' || p.debut === undefined) throw refus('debut');
     if (p.fin === undefined || p.fin <= p.debut) throw refus('fin');

@@ -661,8 +661,15 @@ function carteDe(x, etat) {
   if (x.action && !capture) haut.appendChild(n('span', 'tag', commun.libelleAction(etat, x.action)));
   const date = commun.dateVault(x.cree_le);
   if (date && !capture) haut.appendChild(n('span', 'petit muted', date));
-  carte.appendChild(haut);
-  carte.appendChild(n('div', 'titre-carte', String(x.titre || '')));
+  // Une capture : le type à gauche du titre, sur la même ligne (2026-12-18). Le titre y
+  // entre après le type, plus bas, une fois le choix construit.
+  const ligneTitre = n('div', 'ligne-titre');
+  const titre = n('div', 'titre-carte', String(x.titre || ''));
+  if (capture) carte.appendChild(ligneTitre);
+  else {
+    carte.appendChild(haut);
+    carte.appendChild(titre);
+  }
 
   const enForme = ouvert && ouvert.cle === x.cle ? ouvert.mode : '';
   if (x.genre === 'resultat') {
@@ -696,8 +703,9 @@ function carteDe(x, etat) {
   dire();
   if (forme) for (const evenement of ['input', 'change']) forme.zone.addEventListener(evenement, dire);
   if (capture) {
-    if (modifiable && champsModifiables(x).type) haut.appendChild(choixType(x, dire));
-    else if (champsDe(x).type) haut.appendChild(n('span', 'type-tag', commun.LIBELLES_TYPE_NOTE[typeRetenu(x)]));
+    if (modifiable && champsModifiables(x).type) ligneTitre.appendChild(choixType(x, dire));
+    else if (champsDe(x).type) ligneTitre.appendChild(n('span', 'type-tag', commun.LIBELLES_TYPE_NOTE[typeRetenu(x)]));
+    ligneTitre.appendChild(titre);
   } else if (modifiable && champsModifiables(x).type && enForme !== 'relancer') carte.appendChild(choixType(x, dire));
   if (x.effet && x.genre !== 'resultat') carte.appendChild(ligne);
   for (const badge of commun.noeudsBadges(entreesCourantes, cibleDe(x).nature, x.cle)) carte.appendChild(badge);

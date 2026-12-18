@@ -29,15 +29,19 @@
 <section id="feuille" class="feuille" role="dialog" aria-modal="true" aria-labelledby="feuille-titre" hidden></section>
 
 <nav id="barre" class="bas" aria-label="Navigation">
-  <button type="button" data-aller="aujourdhui" aria-label="Aujourd'hui"><span class="ic" aria-hidden="true">☀</span><span aria-hidden="true">Ajd</span></button>
-  <button type="button" data-aller="inbox"><span class="ic" aria-hidden="true">⇅</span><span>Inbox</span><span class="badge" id="badge-inbox" hidden></span></button>
+  <button type="button" data-aller="aujourdhui" aria-label="Aujourd'hui"><span class="ic" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 10.4 12 3.5l8.6 6.9"/><path d="M5.4 12v8h13.2v-8"/><path d="M9.8 20v-5.2h4.4V20"/></svg></span><span aria-hidden="true">Ajd</span></button>
+  <button type="button" data-aller="inbox"><span class="ic" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4.5l1.4 2.4h6.2L16.5 13H21"/><path d="M5.6 4.6h12.8L21 13v6.4H3V13z"/></svg></span><span>Inbox</span><span class="badge" id="badge-inbox" hidden></span></button>
   <button type="button" id="capturer" class="capturer" data-aller="capture" aria-label="Capturer"><span aria-hidden="true">+</span></button>
-  <button type="button" data-aller="taches"><span class="ic" aria-hidden="true">☰</span><span>Actions</span></button>
+  <button type="button" data-aller="taches"><span class="ic" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="5" height="15" rx="1.3"/><rect x="9.6" y="4.5" width="5" height="10" rx="1.3"/><rect x="16.2" y="4.5" width="4.8" height="6.5" rx="1.3"/></svg></span><span>Actions</span></button>
   <button type="button" id="plus" aria-label="Plus" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><span class="ic" aria-hidden="true">⋮</span></button>
   <div id="menu" class="menu" hidden>
-    <button type="button" data-aller="agir"><span class="ic" aria-hidden="true">✦</span><span>Agir</span></button>
-    <button type="button" data-aller="decisions"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h12l-3 4 3 4H6"/></svg><span>Décisions</span></button>
-    <button type="button" data-aller="calendrier"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Calendrier</span></button>
+    <button type="button" data-aller="calendrier"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="5" width="17.6" height="15.2" rx="2.2"/><path d="M3.2 9.6h17.6M8 3.2v3.6M16 3.2v3.6"/></svg><span>Calendrier</span></button>
+    <hr class="menu-sep">
+    <button type="button" data-aller="decisions"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4"/><path d="M6 5h12l-2.6 4L18 13H6"/></svg><span>Décisions</span></button>
+    <button type="button" data-aller="mediatheque"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5h4v15h-4zM10.5 4.5h4v15h-4z"/><path d="m16 5.6 3.6-1 3 14.3-3.6 1z"/></svg><span>Médiathèque</span></button>
+    <button type="button" data-aller="epinglees"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-1 5.5 3.5 3.5h-11L10 9z"/><path d="M12 12.5V21"/></svg><span>Épinglées</span></button>
+    <hr class="menu-sep">
+    <button type="button" data-aller="agir"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h-1A1.5 1.5 0 0 1 3 15.5V7a1.5 1.5 0 0 1 1.5-1.5z"/></svg><span>Chat</span></button>
   </div>
 </nav>
 
