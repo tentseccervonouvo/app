@@ -6,7 +6,7 @@
  */
 
 // Égale au nom du cache de sw.js : les deux se changent ensemble à chaque publication.
-export const VERSION = 'coquille-17';
+export const VERSION = 'coquille-18';
 
 export const API = 'https://api.github.com';
 export const VERSION_API_GITHUB = '2022-11-28';

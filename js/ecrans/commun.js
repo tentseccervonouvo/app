@@ -305,6 +305,21 @@ export function estClassement(x) {
   return x.genre === 'proposition' && x.nature === 'classement';
 }
 
+/* Une proposition née d'un mail de la boîte Poerava : elle a sa partie dans l'Inbox,
+   comme au board (2026-12-18). */
+export function estPoerava(x) {
+  return !!x && x.action === 'mail-poerava';
+}
+
+function poeravaOuverts(etat) {
+  return sortiesDe(etat).filter((x) => estPoerava(x) && x.a_refaire !== true).length;
+}
+
+/* Le nombre de propositions Poerava qui attendent, sans celles qui sont à refaire. */
+export function attentePoerava(etat) {
+  return sortiePresente(etat) ? poeravaOuverts(etat) : 0;
+}
+
 function classementsOuverts(etat) {
   return sortiesDe(etat).filter((x) => estClassement(x) && x.a_refaire !== true).length;
 }
@@ -314,12 +329,12 @@ export function attenteEntree(etat) {
   return (etat && etat.attente ? Number(etat.attente.entree) || 0 : 0) + classementsOuverts(etat);
 }
 
-/* Le nombre de sorties qui attendent, sans les classements ni celles qui sont à refaire. */
+/* Le nombre de sorties qui attendent, sans les classements, les mails Poerava, ni celles qui sont à refaire. */
 export function attenteSortie(etat) {
   if (!sortiePresente(etat)) return 0;
   const n = etat.attente ? Number(etat.attente.sortie) : NaN;
   const toutes = Number.isFinite(n) ? n : sortiesDe(etat).filter((x) => x.a_refaire !== true).length;
-  return Math.max(0, toutes - classementsOuverts(etat));
+  return Math.max(0, toutes - classementsOuverts(etat) - poeravaOuverts(etat));
 }
 
 /* Les actions du téléphone, telles que l'état les liste ; null si l'état n'en dit rien. */

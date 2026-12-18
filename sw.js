@@ -14,7 +14,7 @@
  */
 'use strict';
 
-const VERSION = 'coquille-17';  // égale à VERSION de js/noyau/config.js
+const VERSION = 'coquille-18';  // égale à VERSION de js/noyau/config.js
 const CACHE = VERSION;
 const PREFIXE_CACHE = 'coquille-';
 

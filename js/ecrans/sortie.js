@@ -251,6 +251,7 @@ export function grouper(liste) {
 let hote = null;
 let contexte = null;
 let classements = false;           // vrai dans l'onglet Entrée : les classements, et eux seuls
+let poerava = false;               // vrai dans l'onglet Poerava : les mails de la boîte Poerava, et eux seuls
 let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier', 'relancer' ou 'garder'
 let sectionActive = 'propositions'; // le sous-onglet de Sortie ; il revient tant que l'app reste ouverte
 let entreesCourantes = [];
@@ -752,7 +753,8 @@ async function rendre() {
     cible.appendChild(n('p', 'aide', 'Le vault lu ne porte pas encore de sorties : mets d\'abord le Mac à jour.'));
     return;
   }
-  const g = grouper(commun.sortiesDe(etat).filter((x) => commun.estClassement(x) === classements));
+  const g = grouper(commun.sortiesDe(etat).filter((x) => (poerava ? commun.estPoerava(x)
+    : !commun.estPoerava(x) && commun.estClassement(x) === classements)));
   // Dans l'onglet Sortie, une section par sous-onglet dès que deux sections ont du contenu.
   const sections = [
     { cle: 'propositions', libelle: 'À valider', titre: classements ? 'Dossiers proposés' : 'À valider' },
@@ -777,7 +779,7 @@ async function rendre() {
   };
   for (const s of sections) section(s);
   if (classements) return; // Entrée dit déjà le reste
-  if (!cible.firstChild) cible.appendChild(n('p', 'vide', 'Rien dans Sortie.'));
+  if (!cible.firstChild) cible.appendChild(n('p', 'vide', poerava ? 'Aucun mail Poerava à trancher.' : 'Rien dans Sortie.'));
   cible.appendChild(n('p', 'aide', commun.PHRASE_CYCLE + ' Ce qui sort du vault se valide sur le Mac.'));
 }
 
@@ -790,6 +792,7 @@ function oublier() {
 
 export function monter(conteneur, ctx, options) {
   classements = !!(options && options.classements);
+  poerava = !classements && !!(options && options.poerava);
   hote = conteneur;
   contexte = ctx;
   ouvert = null;

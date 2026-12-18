@@ -313,8 +313,8 @@ function majBandeau() {
   document.body.classList.toggle('verrouille', vie.coffre === 'verrouille');
   document.body.classList.toggle('arret', !!vie.arret);
 
-  // Entrée et Sortie ensemble ; Sortie compte 0 tant que le Mac ne l'écrit pas.
-  const attente = commun.attenteEntree(c.etat) + commun.attenteSortie(c.etat);
+  // Entrée, Sortie et Poerava ensemble ; Sortie compte 0 tant que le Mac ne l'écrit pas.
+  const attente = commun.attenteEntree(c.etat) + commun.attenteSortie(c.etat) + commun.attentePoerava(c.etat);
   const badge = $('badge-inbox');
   dom.texte(badge, attente ? String(attente) : '');
   badge.hidden = !attente;

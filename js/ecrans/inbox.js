@@ -1,6 +1,7 @@
 /*
- * Écran Inbox (L3-08 ; contrat du lot 3, §6.3) : deux onglets, Entrée (ce que tu captures,
- * et les dossiers que l'IA propose pour le ranger) et Sortie (ce que l'IA rend d'autre). Cet
+ * Écran Inbox (L3-08 ; contrat du lot 3, §6.3) : trois onglets, Entrée (ce que tu captures,
+ * et les dossiers que l'IA propose pour le ranger), Sortie (ce que l'IA rend d'autre) et
+ * Poerava (ce que la boîte Poerava a produit, à part comme au board, 2026-12-18). Cet
  * écran ne tient que les onglets ; chacun garde son module. L'onglet Entrée monte aussi
  * celui de Sortie, réduit aux classements : la carte et ses gestes sont les mêmes.
  * Le dernier onglet ouvert revient tant que l'app reste ouverte.
@@ -16,6 +17,8 @@ import * as sortie from './sortie.js';
 
 const { n } = commun;
 const MODULES = { entree, sortie };
+// Les onglets : Poerava monte le module de Sortie, réduit aux mails de la boîte Poerava.
+const ONGLETS = ['entree', 'sortie', 'poerava'];
 
 let hote = null;
 let contexte = null;
@@ -28,9 +31,11 @@ let monte = false;     // vrai quand les onglets sont affichés
 function choix(etat) {
   const nbEntree = commun.attenteEntree(etat);
   const nbSortie = commun.attenteSortie(etat);
+  const nbPoerava = commun.attentePoerava(etat);
   return [
     { cle: 'entree', libelle: 'Entrée · ' + nbEntree },
     { cle: 'sortie', libelle: 'Sortie · ' + nbSortie },
+    { cle: 'poerava', libelle: 'Poerava · ' + nbPoerava },
   ];
 }
 
@@ -38,7 +43,7 @@ function choix(etat) {
 function choixEntree(etat) {
   const groupes = [
     { cle: 'captures', libelle: 'Captures', nombre: ((etat && etat.entree) || []).length },
-    { cle: 'dossiers', libelle: 'Dossiers', nombre: commun.sortiesDe(etat).filter(commun.estClassement).length },
+    { cle: 'dossiers', libelle: 'Dossiers', nombre: commun.sortiesDe(etat).filter((x) => commun.estClassement(x) && !commun.estPoerava(x)).length },
   ];
   return commun.choixSousOnglet(groupes, sousActif);
 }
@@ -71,8 +76,8 @@ async function monterOnglet() {
   hote.appendChild(corps);
   monte = true;
   signature = signatureDe((contexte.etat.courant() || {}).etat);
-  if (actif === 'sortie') {
-    await sortie.monter(corps, contexte);
+  if (actif === 'sortie' || actif === 'poerava') {
+    await sortie.monter(corps, contexte, { poerava: actif === 'poerava' });
     return;
   }
   const etat = (contexte.etat.courant() || {}).etat;
@@ -106,7 +111,7 @@ export async function monter(conteneur, ctx) {
     return;
   }
   const p = ctx.params ? ctx.params() : null;
-  if (p && Object.prototype.hasOwnProperty.call(MODULES, p.onglet)) actif = p.onglet;
+  if (p && ONGLETS.includes(p.onglet)) actif = p.onglet;
   await monterOnglet();
 }
 
@@ -133,8 +138,8 @@ function suivre(crochet) {
     return;
   }
   rendreOnglets();
-  MODULES[actif][crochet]();
-  if (actif === 'entree') sortie[crochet]();
+  if (actif === 'entree') entree[crochet]();
+  sortie[crochet]();
 }
 
 export function surEtat() {

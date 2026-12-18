@@ -181,6 +181,8 @@ function rendre() {
   if (commun.sortiePresente(etat)) {
     const nbSortie = commun.attenteSortie(etat);
     tuiles.appendChild(tuile(nbSortie, nbSortie > 1 ? 'Sorties' : 'Sortie', ' à valider', 'sortie', () => contexte.naviguer('inbox', { onglet: 'sortie' })));
+    const nbPoerava = commun.attentePoerava(etat);
+    if (nbPoerava) tuiles.appendChild(tuile(nbPoerava, nbPoerava > 1 ? 'Mails Poerava' : 'Mail Poerava', ' à trancher', 'sortie', () => contexte.naviguer('inbox', { onglet: 'poerava' })));
   }
   contexte.entete(tuiles);
   // Les textes reçus par le partage, tant qu'il en reste à reprendre.
