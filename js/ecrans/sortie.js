@@ -683,9 +683,20 @@ function carteDe(x, etat) {
     carte.appendChild(pli);
   } else {
     if (enForme !== 'modifier') carte.appendChild(resume(x, listes));
-    if ((enForme !== 'modifier' && enForme !== 'garder') || !champsModifiables(x).corps) carte.appendChild(corpsDe(x));
+    if ((enForme !== 'modifier' && enForme !== 'garder') || !champsModifiables(x).corps) {
+      // Dans l'onglet Poerava, le mail se replie : trois cartes tiennent sur un écran.
+      if (poerava) {
+        const pli = n('details', 'pli');
+        pli.open = deplies.has(x.cle);
+        pli.addEventListener('toggle', () => { if (pli.open) deplies.add(x.cle); else deplies.delete(x.cle); });
+        pli.appendChild(n('summary', '', 'Lire le mail'));
+        pli.appendChild(corpsDe(x));
+        carte.appendChild(pli);
+      } else carte.appendChild(corpsDe(x));
+    }
   }
-  if (!enForme) carte.appendChild(source(x));
+  // La source d'un mail Poerava est toujours la fiche du projet : rien à y lire.
+  if (!enForme && !poerava) carte.appendChild(source(x));
   // Un geste en route dit lui-même ce qu'il porte, même après un redémarrage hors réseau.
   const fait = gesteFait(entreesCourantes, x);
   const envoye = (fait && fait.geste.verbe === 'valider_sortie' && fait.geste.parametres) || {};

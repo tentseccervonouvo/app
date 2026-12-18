@@ -175,16 +175,8 @@ function rendre() {
     return;
   }
 
-  const tuiles = n('div', 'tuiles');
-  const nb = attenteEntree(etat);
-  tuiles.appendChild(tuile(nb, nb > 1 ? 'Entrées' : 'Entrée', ' à valider', 'entree', () => contexte.naviguer('inbox', { onglet: 'entree' })));
-  if (commun.sortiePresente(etat)) {
-    const nbSortie = commun.attenteSortie(etat);
-    tuiles.appendChild(tuile(nbSortie, nbSortie > 1 ? 'Sorties' : 'Sortie', ' à valider', 'sortie', () => contexte.naviguer('inbox', { onglet: 'sortie' })));
-    const nbPoerava = commun.attentePoerava(etat);
-    if (nbPoerava) tuiles.appendChild(tuile(nbPoerava, nbPoerava > 1 ? 'Mails Poerava' : 'Mail Poerava', ' à trancher', 'sortie', () => contexte.naviguer('inbox', { onglet: 'poerava' })));
-  }
-  contexte.entete(tuiles);
+  // Pas de tuiles Entrée / Sortie en tête : l'onglet Inbox les porte.
+  contexte.entete(null);
   // Les textes reçus par le partage, tant qu'il en reste à reprendre.
   const nbPartages = typeof contexte.nbPartages === 'function' ? Number(contexte.nbPartages()) || 0 : 0;
   if (nbPartages) {
