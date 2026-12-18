@@ -6,7 +6,7 @@
  */
 
 // Égale au nom du cache de sw.js : les deux se changent ensemble à chaque publication.
-export const VERSION = 'coquille-15';
+export const VERSION = 'coquille-16';
 
 export const API = 'https://api.github.com';
 export const VERSION_API_GITHUB = '2022-11-28';
@@ -45,7 +45,7 @@ export const EXTENSIONS_FICHIERS = Object.freeze(['.m4a', '.mp3', '.wav', '.opus
 export const CHEMIN_ETAT = '_index/app-state.json';
 export const DOSSIER_GESTES = 'gestes';
 
-export const DELAI_ANNULATION_MS = 5000;
+export const DELAI_ANNULATION_MS = 3000;  // 5000 jusqu'au 2026-12-18 : 3 secondes, comme le board
 export const ATTENTES_RENVOI_MS = Object.freeze([2000, 4000, 8000]);
 export const LIMITES = Object.freeze({
   titre: 300, corps: 200000, motif: 2000, attend: 200,

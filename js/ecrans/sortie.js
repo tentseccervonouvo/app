@@ -3,7 +3,7 @@
  *
  * Une seule carte pour tout ce que l'IA rend : proposition, résultat à lire, proposition
  * d'un effet hors du vault. Chaque geste vise le chemin et l'empreinte que l'état porte, et
- * s'annule pendant 5 secondes. Ce qui sort du vault n'a aucun bouton ici : « À valider sur
+ * s'annule pendant 3 secondes. Ce qui sort du vault n'a aucun bouton ici : « À valider sur
  * le Mac ». Une nature ou un genre que ce téléphone ne connaît pas se traite pareil.
  * Un texte tronqué par le Mac ne se modifie pas : la validation enverrait un texte coupé.
  */

@@ -3,7 +3,7 @@
  * L1-16 ; E1, E8).
  *
  * - Un geste est écrit en IndexedDB dès qu'il est fait, avec une heure
- *   « pas avant » de 5 secondes : il ne part pas avant, et s'annule jusque-là,
+ *   « pas avant » de 3 secondes : il ne part pas avant, et s'annule jusque-là,
  *   même après une mise en arrière-plan (l'échéance est écrite dans l'entrée).
  * - Les gestes partent un par un, du plus ancien au plus récent, et seulement
  *   app ouverte (Q22) : à l'ouverture, au retour au premier plan, au retour du
