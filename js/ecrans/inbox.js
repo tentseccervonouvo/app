@@ -4,6 +4,10 @@
  * écran ne tient que les onglets ; chacun garde son module. L'onglet Entrée monte aussi
  * celui de Sortie, réduit aux classements : la carte et ses gestes sont les mêmes.
  * Le dernier onglet ouvert revient tant que l'app reste ouverte.
+ * Sous chaque onglet, des sous-onglets dès que deux groupes ont du contenu (2026-12-18) :
+ * Captures et Dossiers sous Entrée (ici), À valider, À lire, Sur le Mac, À refaire sous
+ * Sortie (sortie.js). Chaque sous-onglet n'affiche que son groupe : plus rien à faire défiler
+ * d'un groupe à l'autre.
  */
 
 import * as commun from './commun.js';
@@ -16,6 +20,8 @@ const MODULES = { entree, sortie };
 let hote = null;
 let contexte = null;
 let actif = 'entree';
+let sousActif = 'captures'; // le sous-onglet d'Entrée ; il revient tant que l'app reste ouverte
+let signature = '';    // les sous-onglets d'Entrée montés : un changement les remonte
 let monte = false;     // vrai quand les onglets sont affichés
 
 /* Le nombre d'éléments à valider, tel que l'état le porte. */
@@ -26,6 +32,21 @@ function choix(etat) {
     { cle: 'entree', libelle: 'Entrée · ' + nbEntree },
     { cle: 'sortie', libelle: 'Sortie · ' + nbSortie },
   ];
+}
+
+/* Les sous-onglets d'Entrée : tes captures, et les dossiers que l'IA propose. */
+function choixEntree(etat) {
+  const groupes = [
+    { cle: 'captures', libelle: 'Captures', nombre: ((etat && etat.entree) || []).length },
+    { cle: 'dossiers', libelle: 'Dossiers', nombre: commun.sortiesDe(etat).filter(commun.estClassement).length },
+  ];
+  return commun.choixSousOnglet(groupes, sousActif);
+}
+
+function signatureDe(etat) {
+  if (actif !== 'entree') return '';
+  const c = choixEntree(etat);
+  return c.actif ? c.visibles.map((g) => g.cle).join(',') + ':' + c.actif : '';
 }
 
 function rendreOnglets() {
@@ -49,19 +70,30 @@ async function monterOnglet() {
   const corps = n('div', '');
   hote.appendChild(corps);
   monte = true;
+  signature = signatureDe((contexte.etat.courant() || {}).etat);
   if (actif === 'sortie') {
     await sortie.monter(corps, contexte);
     return;
   }
+  const etat = (contexte.etat.courant() || {}).etat;
+  const choix = choixEntree(etat);
+  if (choix.actif) {
+    sousActif = choix.actif;
+    corps.appendChild(commun.sousOnglets('Entrée', choix.visibles, sousActif, (cle) => {
+      if (cle === sousActif) return undefined;
+      sousActif = cle;
+      return monterOnglet();
+    }));
+  }
   const captures = n('div', '');
   const classements = n('div', '');
-  corps.appendChild(captures);
-  corps.appendChild(classements);
+  if (!choix.actif || sousActif === 'captures') corps.appendChild(captures);
+  if (!choix.actif || sousActif === 'dossiers') corps.appendChild(classements);
   const ctx = contexte;
-  await entree.monter(captures, ctx);
+  if (captures.parentNode) await entree.monter(captures, ctx);
   // L'onglet a pu changer, ou l'écran se fermer, pendant la lecture de la file.
-  if (contexte !== ctx || classements.parentNode !== corps || corps.parentNode !== hote) return;
-  await sortie.monter(classements, ctx, { classements: true });
+  if (contexte !== ctx || corps.parentNode !== hote) return;
+  if (classements.parentNode === corps) await sortie.monter(classements, ctx, { classements: true });
 }
 
 export async function monter(conteneur, ctx) {
@@ -95,6 +127,11 @@ function suivre(crochet) {
   }
   // L'app remonte l'écran au déverrouillage : ici, seul un onglet déjà monté se met à jour.
   if (!monte) return;
+  // Un sous-onglet d'Entrée qui apparaît ou se vide remonte l'onglet, sauf sous une saisie.
+  if (signatureDe((contexte.etat.courant() || {}).etat) !== signature && !entree.occupe() && !sortie.occupe()) {
+    monterOnglet();
+    return;
+  }
   rendreOnglets();
   MODULES[actif][crochet]();
   if (actif === 'entree') sortie[crochet]();

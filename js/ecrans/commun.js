@@ -715,6 +715,25 @@ export function onglets(nom, choix, actif, surChoix) {
   return barre;
 }
 
+/*
+ * Sous-onglets d'un onglet (2026-12-18 : « plusieurs tab sous Entrée / Sortie plutôt que
+ * de devoir tout scroller »). groupes : [{cle, libelle, nombre}]. Seuls
+ * les groupes non vides sont montrés ; sous deux, pas de barre, et tout s'affiche comme
+ * avant. Rend {actif, visibles} : le sous-onglet retenu, ou le premier non vide si le
+ * précédent s'est vidé.
+ */
+export function choixSousOnglet(groupes, actif) {
+  const visibles = groupes.filter((g) => g.nombre > 0);
+  if (visibles.length < 2) return { actif: null, visibles };
+  return { actif: visibles.some((g) => g.cle === actif) ? actif : visibles[0].cle, visibles };
+}
+
+export function sousOnglets(nom, visibles, actif, surChoix) {
+  const barre = onglets(nom, visibles.map((g) => ({ cle: g.cle, libelle: g.libelle + ' · ' + g.nombre })), actif, surChoix);
+  barre.classList.add('sous');
+  return barre;
+}
+
 /* « Lancer une passe » (L3-25) : la page des routines, où l'on touche « Run now ». */
 export function blocPasse(etat, jour) {
   const texte = textePasse(etat);

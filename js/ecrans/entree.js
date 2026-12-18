@@ -381,3 +381,8 @@ export function surFile() {
 export function surCoffre() {
   rendre();
 }
+
+/* Vrai quand une correction est ouverte : Inbox ne remonte alors rien sous elle. */
+export function occupe() {
+  return !!formulaire;
+}

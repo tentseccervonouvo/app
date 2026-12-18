@@ -252,6 +252,7 @@ let hote = null;
 let contexte = null;
 let classements = false;           // vrai dans l'onglet Entrée : les classements, et eux seuls
 let ouvert = null;                 // {cle, mode} : le formulaire ouvert, 'modifier', 'relancer' ou 'garder'
+let sectionActive = 'propositions'; // le sous-onglet de Sortie ; il revient tant que l'app reste ouverte
 let entreesCourantes = [];
 const deplies = new Set();         // résultats dépliés
 const textesEntiers = new Map();   // cle -> {empreinte, corps} : les textes lus en entier
@@ -752,15 +753,29 @@ async function rendre() {
     return;
   }
   const g = grouper(commun.sortiesDe(etat).filter((x) => commun.estClassement(x) === classements));
-  const section = (titre, liste) => {
-    if (!liste.length) return;
-    cible.appendChild(n('div', 'sec', titre + ' · ' + liste.length));
-    for (const x of liste) cible.appendChild(carteDe(x, etat));
+  // Dans l'onglet Sortie, une section par sous-onglet dès que deux sections ont du contenu.
+  const sections = [
+    { cle: 'propositions', libelle: 'À valider', titre: classements ? 'Dossiers proposés' : 'À valider' },
+    { cle: 'resultats', libelle: 'À lire', titre: 'Résultats à lire' },
+    { cle: 'surMac', libelle: 'Sur le Mac', titre: 'Sur le Mac' },
+    { cle: 'aRefaire', libelle: 'À refaire', titre: 'À refaire' },
+  ].map((s) => Object.assign(s, { nombre: g[s.cle].length }));
+  const choix = classements ? { actif: null, visibles: [] } : commun.choixSousOnglet(sections, sectionActive);
+  if (choix.actif) {
+    sectionActive = choix.actif;
+    cible.appendChild(commun.sousOnglets('Sortie', choix.visibles, sectionActive, (cle) => {
+      if (cle === sectionActive) return undefined;
+      sectionActive = cle;
+      ouvert = null;
+      return rendre();
+    }));
+  }
+  const section = (s) => {
+    if (!s.nombre || (choix.actif && s.cle !== choix.actif)) return;
+    if (!choix.actif) cible.appendChild(n('div', 'sec', s.titre + ' · ' + s.nombre));
+    for (const x of g[s.cle]) cible.appendChild(carteDe(x, etat));
   };
-  section(classements ? 'Dossiers proposés' : 'À valider', g.propositions);
-  section('Résultats à lire', g.resultats);
-  section('Sur le Mac', g.surMac);
-  section('À refaire', g.aRefaire);
+  for (const s of sections) section(s);
   if (classements) return; // Entrée dit déjà le reste
   if (!cible.firstChild) cible.appendChild(n('p', 'vide', 'Rien dans Sortie.'));
   cible.appendChild(n('p', 'aide', commun.PHRASE_CYCLE + ' Ce qui sort du vault se valide sur le Mac.'));
@@ -804,4 +819,9 @@ export function surFile() {
 
 export function surCoffre() {
   rendre();
+}
+
+/* Vrai quand un formulaire est ouvert : Inbox ne remonte alors rien sous lui. */
+export function occupe() {
+  return !!ouvert;
 }

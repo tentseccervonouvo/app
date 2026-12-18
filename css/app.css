@@ -252,6 +252,10 @@ details.col[open] > summary::before { content:"▾"; }
 .seg button.on.ia-on { background:var(--ia-doux); color:var(--ia); }
 
 .seg.onglets { margin-bottom:10px; }
+/* Sous-onglets d'Entrée et de Sortie : plus bas que la barre principale, et ils défilent
+   de côté plutôt que de couper un libellé. */
+.seg.onglets.sous { overflow-x:auto; border-radius:10px; }
+.seg.onglets.sous button { flex:1 0 auto; padding:2px 10px; font-size:13px; white-space:nowrap; }
 .confier { margin-top:8px; padding:4px 12px 8px; border:1px solid var(--line); border-radius:12px; }
 
 /* Feuilles du bas */
