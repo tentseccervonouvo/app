@@ -523,7 +523,8 @@ export function sectionsFile(entrees, registre) {
   };
 }
 
-/* Le texte du bandeau d'en-tête (L1-17, L1-20). App verrouillée : l'heure de la dernière
+/* Le texte du bandeau d'en-tête (L1-17, L1-20), vide quand il n'y a rien à signaler :
+   l'heure de lecture est dans la pastille. App verrouillée : l'heure de la dernière
    lecture, et rien de ce que l'état porte. */
 export function texteBandeau({ luLe, enLigne, coffre, nbEnFile, nbEnvoyes, erreur, maintenant } = {}) {
   if (coffre === 'vide') return 'Installation : saisis tes jetons dans Réglages.';
@@ -536,17 +537,12 @@ export function texteBandeau({ luLe, enLigne, coffre, nbEnFile, nbEnvoyes, erreu
   } else if (!enLigne) {
     morceaux.push('Hors ligne', lu, 'tes gestes partiront au retour du réseau, app ouverte');
   } else {
-    morceaux.push(h ? 'Vault lu à ' + h : 'Aucun état lu');
+    if (!h) morceaux.push('Aucun état lu');
     if (nbEnFile) morceaux.push(nbEnFile + (nbEnFile > 1 ? ' gestes en file' : ' geste en file'));
     if (nbEnvoyes) morceaux.push(nbEnvoyes + (nbEnvoyes > 1 ? ' gestes envoyés, en attente du Mac' : ' geste envoyé, en attente du Mac'));
     if (erreur) morceaux.push(String(erreur));
   }
   return morceaux.join(' · ');
-}
-
-/* Vrai si le bandeau ne dit que l'heure de lecture : elle se lit alors à côté du titre. */
-export function bandeauRoutinier(texte) {
-  return /^Vault lu à [^·]*$/.test(texte);
 }
 
 /* Le texte court de la pastille : l'heure, ou « Hors ligne », suivie du nombre de gestes

@@ -1,6 +1,7 @@
 /*
  * Feuille État (L1-15, L1-17, L1-30, L1-32 ; contrat §9.4), réduite le 2026-12-17 : la dernière synchro et « Envoyer », la dernière passe et « Lancer une
- * passe », puis ce qui n'est encore que sur ce téléphone, gestes et fichiers.
+ * passe », puis ce qui n'est encore que sur ce téléphone, gestes et fichiers. S'y ajoutent,
+ * quand il y en a, les gestes envoyés que le Mac n'a pas appliqués : la pastille les compte.
  *
  * Le reste ne s'affiche que s'il demande un geste : file arrêtée, envoi
  * suspendu avec le dépôt à confirmer, geste refusé par le Mac, jeton qui expire bientôt.
@@ -301,6 +302,16 @@ export async function monter(conteneur, ctx) {
     }));
     const essai = envoi.dernierEssai();
     if (essai && essai.issue && essai.issue !== 'recu') corps.appendChild(n('div', 'petit muted', envoi.ISSUES[essai.issue]));
+  }
+
+  // Partis du téléphone, pas encore appliqués : la pastille les compte, la feuille les nomme.
+  if (s.envoyes.length) {
+    corps.appendChild(n('div', 'sec', 'En attente du Mac · ' + s.envoyes.length));
+    corps.appendChild(liste(s.envoyes, (li, e) => {
+      const quand = commun.heureLue(e.envoye_le);
+      li.appendChild(n('span', '', commun.decrireEntree(e, etat)));
+      li.appendChild(n('span', 'msg', 'envoyé' + (quand ? ' · ' + quand : '') + ', appliqué au prochain cycle du Mac'));
+    }));
   }
 
   // Un refus est un geste qui n'a pas eu lieu : il se voit, et lui seul.

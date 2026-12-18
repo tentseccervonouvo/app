@@ -122,9 +122,9 @@ function cheminsConnus() {
   if (e.brief) { ajouter(e.brief); citees(e.brief); }
   if (e.journee) {
     if (Array.isArray(e.journee.reunions)) e.journee.reunions.forEach(ajouter);
-    // Le brief d'une réunion ou d'un créneau, quand il existe.
+    // Le brief et les comptes rendus d'une réunion ou d'un créneau, quand ils existent.
     for (const l of [e.journee.reunions, e.journee.creneaux]) {
-      if (Array.isArray(l)) l.forEach((x) => ajouter({ chemin: x && x.brief }));
+      if (Array.isArray(l)) l.forEach((x) => [x && x.brief].concat((x && x.rendus) || []).forEach((chemin) => ajouter({ chemin })));
     }
   }
   return s;

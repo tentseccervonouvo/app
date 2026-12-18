@@ -113,7 +113,6 @@ function entete(noeud) {
   dom.vider(zone);
   if (noeud) zone.appendChild(noeud);
   zone.hidden = !noeud;
-  $('lu').hidden = !!noeud;
   $('titre').classList.toggle('hors-ecran', !!noeud);
 }
 
@@ -288,10 +287,7 @@ function majBandeau() {
   const dit = commun.texteBandeau({
     luLe: vie.luLe, enLigne: vie.enLigne, coffre: vie.coffre, nbEnFile, nbEnvoyes, erreur: vie.erreur,
   });
-  // L'heure de lecture seule tient à côté du titre, sauf sur Aujourd'hui où la pastille suffit ; le bandeau ne s'ouvre que pour dire plus.
-  const routine = commun.bandeauRoutinier(dit);
-  dom.texte($('lu'), routine && vie.nom !== 'aujourdhui' ? dit : '');
-  if (!routine) zone.appendChild(commun.n('span', '', dit));
+  if (dit) zone.appendChild(commun.n('span', '', dit));
   if (vie.coffre === 'verrouille' && vie.nom !== 'reglages') {
     zone.appendChild(commun.bouton('Déverrouiller', 'primary', () => naviguer('reglages')));
   }

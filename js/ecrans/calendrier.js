@@ -1,11 +1,13 @@
 /*
  * Écran Calendrier (docs/app-v2/lot4-conception.md, §11), ouvert depuis le menu ⋮ et depuis
- * Aujourd'hui : les réunions notées dans le vault et les créneaux posés par le dispositif, jour
- * par jour, d'aujourd'hui à la fin de ce que l'état porte. Lecture seule, sauf « Prep ».
+ * Aujourd'hui : les réunions notées dans le vault et les créneaux posés par le dispositif, un
+ * seul jour à la fois. Il s'ouvre sur aujourd'hui ; l'icône en tête en choisit un autre, dans
+ * les jours que l'état porte. Lecture seule, sauf « Prep ».
  *
- * Aujourd'hui reprend d'ici les lignes d'un jour et leur bouton « Brief » ou « Prep ».
+ * Aujourd'hui reprend d'ici les lignes d'un jour et leur bouton « CR », « Brief » ou « Prep ».
  */
 
+import { icone } from '../noyau/dom.js';
 import * as geste from '../noyau/geste.js';
 import * as commun from './commun.js';
 
@@ -33,27 +35,17 @@ function lignesDe(etat) {
   const ligne = (x, note, allure, classe) => ({
     debut: String(x.debut || ''), fin: String(x.fin || ''), heure: commun.heureDe(x.debut), titre: String(x.titre || ''),
     allure, classe, note: noteDe(note), brief: noteDe(x.brief),
+    rendus: (x.rendus || []).map(noteDe).filter(Boolean),
   });
   return (j.reunions || []).map((r) => ligne(r, r.chemin, 'notée', 'notee'))
     .concat((j.creneaux || []).map((c) => ligne(c, c.source, 'posé', 'pose')))
     .sort((a, b) => (a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : 0));
 }
 
-/* Les lignes d'un jour. */
+/* Les lignes d'un jour, avec ce qui a commencé avant et court encore ce jour-là. */
 export function journeeDuJour(etat, jour) {
-  return lignesDe(etat).filter((l) => l.debut.slice(0, 10) === jour);
-}
-
-/* Les jours qui portent quelque chose, à partir de `jour` : [[jour, lignes]]. */
-export function joursDe(etat, jour) {
-  const jours = new Map();
-  for (const l of lignesDe(etat)) {
-    const j = l.debut.slice(0, 10);
-    if (j < jour) continue;
-    if (!jours.has(j)) jours.set(j, []);
-    jours.get(j).push(l);
-  }
-  return [...jours];
+  return lignesDe(etat).filter((l) => l.debut.slice(0, 10) === jour
+    || (l.debut.slice(0, 10) < jour && l.fin > jour + 'T00:00'));
 }
 
 /* [début, fin] à afficher : des heures, « journée », ou la date d'une fin un autre jour. */
@@ -66,10 +58,10 @@ export function heuresDe(ligne) {
   return [ligne.heure, autreJour ? dateFin : fin];
 }
 
-/* « mercredi 16 décembre ». */
+/* « mer. 16 décembre ». */
 function jourEnClair(jour) {
   const [a, m, j] = jour.split('-').map(Number);
-  return new Date(a, m - 1, j).toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long' });
+  return new Date(a, m - 1, j).toLocaleDateString('fr-CH', { weekday: 'short', day: 'numeric', month: 'long' });
 }
 
 /* ------------------------------ Partagé avec Aujourd'hui ------------------------------ */
@@ -84,8 +76,9 @@ export async function demander(ctx, parametres, annonce) {
 }
 
 /*
- * « Brief » si le Mac en a écrit un pour cette réunion, « Prep » pour en demander un, null si
- * ni l'un ni l'autre n'est possible. `ouvrirBrief(ligne)` montre le brief.
+ * « CR » dès que le compte rendu existe, comme au board ; sinon « Brief » si le Mac en a écrit
+ * un, « Prep » pour en demander un, null si rien n'est possible. `ouvrirBrief(ligne)` ouvre
+ * la feuille de la réunion.
  */
 export function boutonReunion(ctx, etat, ligne, ouvrirBrief) {
   const faire = (mot, quoi, action, classe = 'pilule') => {
@@ -94,17 +87,45 @@ export function boutonReunion(ctx, etat, ligne, ouvrirBrief) {
     b.setAttribute('aria-label', quoi + ligne.titre);
     return b;
   };
+  if (ligne.rendus.length) return faire('CR', 'Lire le compte rendu de ', () => ouvrirBrief(ligne));
   if (ligne.brief) return faire('Brief', 'Lire le brief de ', () => ouvrirBrief(ligne));
   if (!ligne.note || !commun.actionDemandable(etat, 'preparer')) return null;
   return faire('Prep', 'Préparer ', () => demander(ctx, demandePreparer(ligne), 'Préparation en file · écrite au prochain cycle du Mac'), 'pilule prep');
 }
 
-/* La feuille du brief d'une réunion, lu à la demande. */
+/* La feuille d'une réunion : son compte rendu s'il existe, sinon son brief, lus à la demande.
+   Avec les deux, un choix en tête passe de l'un à l'autre. */
 export function feuilleBrief(ctx, conteneur, ligne, surFermeture) {
   const f = commun.feuilleBas(conteneur, ligne.titre, surFermeture);
   const zone = n('div', '');
+  const montrer = (chemins) => {
+    while (zone.firstChild) zone.removeChild(zone.firstChild);
+    for (const chemin of chemins) {
+      const note = n('div', '');
+      zone.appendChild(note);
+      commun.chargerNote(ctx, chemin, note);
+    }
+  };
+  if (ligne.rendus.length && ligne.brief) {
+    const seg = n('div', 'seg onglets');
+    const choix = [['Compte rendu', ligne.rendus], ['Brief', [ligne.brief]]].map(([nom, chemins]) => {
+      const b = commun.bouton(nom, '', () => choisir(b, chemins));
+      seg.appendChild(b);
+      return b;
+    });
+    const choisir = (actif, chemins) => {
+      for (const b of choix) {
+        b.classList.toggle('on', b === actif);
+        b.setAttribute('aria-pressed', String(b === actif));
+      }
+      montrer(chemins);
+    };
+    f.corps.appendChild(seg);
+    choisir(choix[0], ligne.rendus);
+  } else {
+    montrer(ligne.rendus.length ? ligne.rendus : [ligne.brief]);
+  }
   f.corps.appendChild(zone);
-  commun.chargerNote(ctx, ligne.brief, zone);
   return f;
 }
 
@@ -112,7 +133,8 @@ export function feuilleBrief(ctx, conteneur, ligne, surFermeture) {
 
 let hote = null;
 let contexte = null;
-let feuille = null; // le brief ouvert : un nouvel état s'affiche à sa fermeture
+let choisi = ''; // le jour choisi ; vide, c'est aujourd'hui
+let feuille = null; // la réunion ouverte : un nouvel état s'affiche à sa fermeture
 
 function ouvrirBrief(ligne) {
   feuille = feuilleBrief(contexte, hote, ligne, () => {
@@ -121,22 +143,48 @@ function ouvrirBrief(ligne) {
   });
 }
 
+/* En tête : le jour affiché, et l'icône qui ouvre le calendrier du téléphone. */
+function tete(etat, jour) {
+  const t = n('div', 'tete-jour');
+  t.appendChild(n('span', 'jour', jourEnClair(jour)));
+  const boite = n('label', 'choix-jour');
+  boite.appendChild(icone('icone-calendrier'));
+  const champ = n('input', '');
+  champ.type = 'date';
+  champ.value = jour;
+  champ.setAttribute('aria-label', 'Choisir un autre jour');
+  const j = etat.journee || {};
+  if (j.du) champ.min = j.du;
+  if (j.au) champ.max = j.au;
+  champ.addEventListener('change', () => {
+    choisi = champ.value === commun.jourLocal() ? '' : champ.value;
+    rendre();
+  });
+  boite.appendChild(champ);
+  t.appendChild(boite);
+  return t;
+}
+
 function rendre() {
   if (!hote || feuille) return;
   while (hote.firstChild) hote.removeChild(hote.firstChild);
   if (contexte.verrouille()) {
+    contexte.entete(null);
     commun.vueVerrouillee(hote, contexte);
     return;
   }
   const etat = (contexte.etat.courant() || {}).etat;
   if (!etat) {
+    contexte.entete(null);
     hote.appendChild(n('p', 'aide', 'Aucun état lu pour l\'instant.'));
     return;
   }
-  const jours = joursDe(etat, commun.jourLocal());
-  if (!jours.length) hote.appendChild(n('p', 'vide', 'Le vault ne porte ni réunion ni créneau à venir.'));
-  for (const [jour, lignes] of jours) {
-    hote.appendChild(n('h2', 'sec', jourEnClair(jour)));
+  const jour = choisi || commun.jourLocal();
+  contexte.entete(tete(etat, jour));
+  const lignes = journeeDuJour(etat, jour);
+  if (!lignes.length) {
+    hote.appendChild(n('p', 'vide', 'Le vault ne porte ni réunion ni créneau ce jour-là.'));
+  } else {
     const carte = n('div', 'carte journee');
     for (const l of lignes) {
       const ligne = n('div', 'ligne');
@@ -152,12 +200,13 @@ function rendre() {
     }
     hote.appendChild(carte);
   }
-  hote.appendChild(n('p', 'aide', 'Depuis le vault, sept jours au plus. L\'agenda complet est dans Google Agenda.'));
+  hote.appendChild(n('p', 'aide', 'L\'agenda complet est dans Google Agenda.'));
 }
 
 export function monter(conteneur, ctx) {
   hote = conteneur;
   contexte = ctx;
+  choisi = '';
   feuille = null;
   rendre();
 }
