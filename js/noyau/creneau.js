@@ -94,6 +94,10 @@ const HEURE_SRC = R`(?<![\w/.:,])(?:`
 const HEURE = new RegExp(HEURE_SRC, 'g');
 const HEURE_MOMENT = /^ ?(?:du (matin|soir)|de l'(apresmidi)|in the (morning|afternoon|evening))(?![a-z])/;
 const LIEN = /^ ?(?:-+>?|a|jusqu'a|to|until|till) ?$/;
+/* « entre 17h et 22h » dit le début et la fin, comme « de 17h à 22h » (2026-12-18). */
+const LIEN_ET = /^ (?:et|and) $/;
+const ENTRE = /\b(?:entre|between) $/;
+const AUTRE_LIGNE = /^[ -]*(?:ou|or|sinon|otherwise)\b/;
 const DEBUT_NU = /(?:(?<![\w/.:,#-])(\d{1,2})-|\b(?:de|from) (\d{1,2}) (?:a|to) |(?<![\w/.:,#-])(\d{1,2}) to )$/;
 const FIN_NUE = new RegExp(R`^-(\d{1,2})(?![\w/.:]| (?:${M})\b)`);
 const FIN_NUE_DE = new RegExp(R`^ (?:a|to) (\d{1,2})(?![\w/.:]| (?:${M})\b)`);
@@ -338,7 +342,13 @@ function lireHoraire(plat, anglais) {
     let deux = null;
     let nuAvant = null;
     let nuApres = null;
-    if (rang + 1 < jetons.length && LIEN.test(plat.slice(b, jetons[rang + 1].a))) {
+    const entre = rang + 1 < jetons.length ? ENTRE.exec(plat.slice(0, a)) : null;
+    if (entre && LIEN_ET.test(plat.slice(b, jetons[rang + 1].a))) {
+      rang += 1;
+      deux = jetons[rang];
+      a = entre.index;
+      b = deux.b;
+    } else if (rang + 1 < jetons.length && LIEN.test(plat.slice(b, jetons[rang + 1].a))) {
       rang += 1;
       deux = jetons[rang];
       b = deux.b;
@@ -493,10 +503,30 @@ function lireJour(plat, aujourdhui) {
 }
 
 /*
+ * Le créneau du texte entier ; à défaut, celui de la seule ligne qui en dit un. Une date
+ * du contexte (« le mail du 18/12 ») ne fait plus échouer la lecture ; deux lignes qui
+ * disent chacune un créneau restent un refus (2026-12-18).
+ */
+export function lire(texte, depuis = maintenant()) {
+  const lu = lireTout(texte, depuis);
+  if (lu !== null) return lu;
+  const lignes = String(texte ?? '').split(/\r?\n/).filter((l) => l.trim());
+  if (lignes.length < 2) return null;
+  const lus = lignes.map((l) => [l, lireTout(l, depuis)]).filter((x) => x[1] !== null);
+  if (lus.length !== 1) return null;
+  const ambigue = lignes.some((l) => {
+    if (l === lus[0][0]) return false;
+    const plat = aplatir(l).plat;
+    return new RegExp(HEURE_SRC).test(plat) || AUTRE_LIGNE.test(plat);  /* une autre heure, ou une alternative */
+  });
+  return ambigue ? null : lus[0][1];
+}
+
+/*
  * {debut, fin, extrait}, ou null si le texte ne dit pas un créneau sûr. `depuis` est
  * l'heure de Zurich à laquelle on écrit. Sans durée dite, le créneau dure une heure.
  */
-export function lire(texte, depuis = maintenant()) {
+function lireTout(texte, depuis = maintenant()) {
   const reference = horodatage(String(depuis).slice(0, 16));
   if (reference === null) throw new TypeError('référence illisible');
   const { plat, positions, lettres } = aplatir(texte);
